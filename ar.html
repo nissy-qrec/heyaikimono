@@ -1,0 +1,81 @@
+<!doctype html>
+<!--
+This product includes the XR Engine software developed by Niantic Spatial, Inc.
+Copyright © 2026 Niantic Spatial, Inc. All rights reserved.
+License: https://github.com/8thwall/engine/blob/main/LICENSE
+-->
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="部屋に住む生き物 ARモード。カメラで部屋の床を認識して、柴犬・三毛猫・セキセイインコが実寸で現れます。無料・課金なし。">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon-192.png">
+  <link rel="stylesheet" href="assets/css/ar.css">
+  <title>ARで会う | 部屋に住む生き物</title>
+</head>
+<body>
+  <!-- The AR canvas owns the whole screen from the first paint. It is never
+       inside a card and never resized by page layout, so the camera feed
+       backing store always matches the viewport. -->
+  <canvas id="xrCanvas" aria-label="ARで部屋に固定された生き物"></canvas>
+  <video id="fallbackVideo" autoplay playsinline muted hidden></video>
+  <div id="sceneMount" hidden aria-hidden="true"></div>
+
+  <div class="ar-ui">
+    <div class="ar-top">
+      <a class="ar-exit" href="index.html" id="exitButton">✕ 終了</a>
+      <span class="ar-pill" id="modeLabel">やさしいモード</span>
+    </div>
+
+    <div class="ar-species" role="group" aria-label="生き物を呼び替える">
+      <button type="button" data-species="shiba">柴犬</button>
+      <button type="button" data-species="cat">三毛猫</button>
+      <button type="button" data-species="budgie">インコ</button>
+    </div>
+
+    <p class="ar-activity" id="activityLabel" role="status" aria-live="polite">カメラを準備しています…</p>
+    <button class="ar-realign" id="realignButton" type="button" hidden>位置を直す</button>
+
+    <div class="scan-guide" id="scanGuide" hidden>
+      <div class="scan-guide-card">
+        <p class="scan-guide-title" id="scanGuideTitle">床を探しています</p>
+        <p class="scan-guide-text" id="scanGuideText">スマホをゆっくり左右に動かしてください</p>
+        <div class="scan-progress" role="progressbar" aria-label="スキャンの進み具合"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="scanProgress">
+          <span id="scanProgressFill"></span>
+        </div>
+        <p class="scan-guide-arrow" id="scanGuideArrow" aria-hidden="true">↔</p>
+        <button class="scan-simple" id="simpleModeButton" type="button">待たずに始める</button>
+      </div>
+    </div>
+
+    <p class="ar-loading" id="loadingLabel">生き物を呼んでいます…</p>
+
+    <div class="ar-error" id="errorPanel" hidden>
+      <div class="ar-error-card">
+        <h1>カメラを使えませんでした</h1>
+        <p id="errorText">カメラの許可設定を確認して、もう一度お試しください。</p>
+        <div class="ar-error-actions">
+          <button type="button" id="retryButton">もう一度試す</button>
+          <a href="index.html">部屋へ戻る</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="care-grid" aria-label="お世話">
+      <button type="button" data-care="feed"><span aria-hidden="true">●</span>餌をあげる</button>
+      <button type="button" data-care="call"><span aria-hidden="true">◎</span>呼ぶ</button>
+      <button type="button" data-care="play"><span aria-hidden="true">○</span>遊ぶ</button>
+      <button type="button" data-care="pet"><span aria-hidden="true">♡</span>なでる</button>
+    </div>
+  </div>
+
+  <script src="assets/js/vendor/three.min.js"></script>
+  <script type="module" src="assets/js/ar.js"></script>
+</body>
+</html>

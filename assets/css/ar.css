@@ -1,0 +1,124 @@
+/* AR-only page: the canvas is the page. No cards, no page chrome, no
+   layout-driven resizing — the camera feed fills 100dvw x 100dvh from the
+   first paint, which is what keeps the XR backing store in sync. */
+*{box-sizing:border-box}
+html,body{
+  margin:0;padding:0;width:100dvw;height:100dvh;overflow:hidden;background:#000;
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+  -webkit-tap-highlight-color:transparent;overscroll-behavior:none;
+}
+button,a{font:inherit}
+#xrCanvas{
+  position:fixed;inset:0;display:block;
+  width:100dvw;height:100dvh;touch-action:none;background:#000;
+}
+#fallbackVideo{
+  position:fixed;inset:0;width:100dvw;height:100dvh;object-fit:cover;background:#000;
+}
+#fallbackVideo[hidden]{display:none}
+/* Fallback 3DoF renderer mount: fullscreen overlay above the video. */
+#sceneMount{position:fixed;inset:0;z-index:2}
+#sceneMount[hidden]{display:none}
+#sceneMount canvas{display:block;width:100%;height:100%}
+
+.ar-ui{position:fixed;inset:0;z-index:10;pointer-events:none}
+.ar-ui button,.ar-ui a{pointer-events:auto}
+.ar-top{
+  position:absolute;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;
+  display:flex;justify-content:space-between;align-items:center;gap:8px;
+}
+.ar-exit{
+  padding:9px 16px;border-radius:999px;background:rgba(20,32,26,.72);color:#fff;
+  font-weight:800;text-decoration:none;backdrop-filter:blur(8px);
+}
+.ar-pill{
+  padding:5px 11px;border-radius:999px;background:rgba(35,66,55,.72);color:#fff;
+  font-size:.78rem;font-weight:700;backdrop-filter:blur(8px);
+}
+.ar-species{
+  position:absolute;top:calc(58px + env(safe-area-inset-top));left:10px;
+  display:flex;gap:6px;
+}
+.ar-species button{
+  min-height:40px;padding:7px 13px;border:1px solid rgba(255,255,255,.35);border-radius:999px;
+  background:rgba(20,32,26,.62);color:#fff;font-weight:800;font-size:.84rem;cursor:pointer;
+  backdrop-filter:blur(8px);
+}
+.ar-species button[aria-pressed="true"]{background:rgba(255,253,247,.94);color:#234237}
+.ar-activity{
+  position:absolute;left:10px;bottom:calc(92px + env(safe-area-inset-bottom));
+  max-width:calc(100% - 20px);margin:0;padding:7px 12px;border-radius:999px;
+  background:rgba(255,253,247,.9);color:#405249;font-size:.84rem;font-weight:700;
+  backdrop-filter:blur(8px);
+}
+.ar-realign{
+  position:absolute;right:10px;bottom:calc(136px + env(safe-area-inset-bottom));
+  padding:8px 14px;border:0;border-radius:999px;background:rgba(35,66,55,.8);
+  color:#fff;font-size:.8rem;font-weight:800;cursor:pointer;backdrop-filter:blur(8px);
+}
+.ar-realign[hidden]{display:none}
+.ar-loading{
+  position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);margin:0;
+  padding:10px 16px;border-radius:999px;background:rgba(20,32,26,.82);color:#fff;
+  font-weight:800;white-space:nowrap;
+}
+.ar-loading[hidden]{display:none}
+
+.scan-guide{
+  position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;
+  padding:0 14px calc(168px + env(safe-area-inset-bottom));pointer-events:none;
+}
+.scan-guide[hidden]{display:none}
+.scan-guide-card{
+  width:min(100%,360px);padding:16px 18px;border-radius:20px;
+  background:rgba(20,32,26,.8);color:#fff;text-align:center;backdrop-filter:blur(12px);
+  pointer-events:auto;
+}
+.scan-guide-title{margin:0;font-size:1.08rem;font-weight:800}
+.scan-guide-text{margin:4px 0 12px;font-size:.9rem;opacity:.92}
+.scan-progress{height:8px;border-radius:999px;background:rgba(255,255,255,.25);overflow:hidden}
+.scan-progress span{display:block;height:100%;width:0%;border-radius:inherit;background:#e8a06a;transition:width .35s ease}
+.scan-guide-arrow{margin:8px 0 2px;font-size:1.7rem;line-height:1;animation:scan-sway 1.6s ease-in-out infinite}
+@keyframes scan-sway{0%,100%{transform:translateX(-14px)}50%{transform:translateX(14px)}}
+.scan-simple{
+  margin-top:10px;min-height:44px;padding:10px 18px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.4);background:rgba(255,253,247,.16);
+  color:#fff;font-weight:800;cursor:pointer;
+}
+
+.ar-error{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  padding:20px;background:rgba(0,0,0,.55);pointer-events:auto;
+}
+.ar-error[hidden]{display:none}
+.ar-error-card{
+  width:min(100%,370px);padding:24px;border-radius:22px;background:#fffdf7;color:#22352c;
+  text-align:center;
+}
+.ar-error-card h1{margin:0 0 10px;font-size:1.25rem}
+.ar-error-card p{margin:0 0 18px;color:#68766e;line-height:1.65}
+.ar-error-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.ar-error-actions button,.ar-error-actions a{
+  display:inline-flex;align-items:center;justify-content:center;min-height:48px;
+  padding:11px 18px;border-radius:999px;font-weight:800;cursor:pointer;text-decoration:none;
+}
+.ar-error-actions button{border:0;background:#234237;color:#fff}
+.ar-error-actions a{border:1px solid #e2d8c5;background:#f8f2e6;color:#234237}
+
+.care-grid{
+  position:absolute;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));
+  display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
+}
+.care-grid button{
+  min-width:0;min-height:58px;padding:8px 2px;border:1px solid rgba(226,216,197,.8);
+  border-radius:16px;background:rgba(255,253,247,.93);color:#234237;
+  font-weight:800;font-size:.83rem;cursor:pointer;backdrop-filter:blur(10px);
+  box-shadow:0 4px 16px rgba(0,0,0,.25);
+}
+.care-grid button:active{transform:scale(.98)}
+.care-grid span{display:block;font-size:1rem;line-height:1.25;color:#d97742}
+
+@media (prefers-reduced-motion:reduce){
+  .scan-guide-arrow{animation:none}
+  .scan-progress span{transition:none}
+}

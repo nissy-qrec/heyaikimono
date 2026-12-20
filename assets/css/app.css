@@ -126,3 +126,44 @@ footer{padding:22px 4px 0;color:var(--muted);text-align:center;font-size:.85rem}
 .placement-actions .button{flex:1;min-height:48px;padding:10px 8px;font-size:.9rem}
 .realign-button{position:absolute;z-index:5;right:10px;bottom:52px;padding:7px 12px;border:0;border-radius:999px;background:rgba(35,66,55,.78);color:#fff;font-size:.78rem;font-weight:800;cursor:pointer;backdrop-filter:blur(8px)}
 .realign-button[hidden]{display:none}
+
+/* --- Fullscreen AR -------------------------------------------------------
+   The camera/XR view owns the whole phone screen. iPhone Safari has no
+   element fullscreen API, so this is a fixed-position pseudo-fullscreen:
+   page chrome is hidden and the stage is pinned to the viewport. This also
+   fixes the XR canvas backing store matching the CSS size, which was why
+   the camera feed rendered small in the top-left of the card. */
+.hero-note{margin:10px 2px 0;color:var(--muted);font-size:.86rem}
+.detail-settings{margin-top:14px}
+.detail-settings summary{font-weight:800;color:var(--green2);cursor:pointer;padding:8px 0}
+body.camera-mode{overflow:hidden;background:#000}
+body.camera-mode .page{width:100%;max-width:none;margin:0;padding:0}
+body.camera-mode .hero,body.camera-mode footer,body.camera-mode .panel{display:none}
+body.camera-mode .app{display:block}
+body.camera-mode .stage-card{position:fixed;inset:0;z-index:50;padding:0;border:0;border-radius:0;box-shadow:none;background:#000}
+body.camera-mode .stage{width:100vw;height:100dvh;max-height:none;aspect-ratio:auto;border-radius:0;background:#000}
+body.camera-mode .stage::before,body.camera-mode .stage::after{display:none}
+body.camera-mode .camera-video,body.camera-mode .room-photo{object-fit:cover}
+body.camera-mode .xr-canvas{position:absolute;inset:0;width:100%;height:100%}
+body.camera-mode .care-grid{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:60;padding:0}
+body.camera-mode .care-grid button{background:rgba(255,253,247,.92);backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(0,0,0,.25)}
+body.camera-mode .activity{bottom:calc(84px + env(safe-area-inset-bottom))}
+body.camera-mode .stage-top{top:calc(10px + env(safe-area-inset-top))}
+.exit-camera-button{position:absolute;z-index:7;top:calc(44px + env(safe-area-inset-top));right:10px;padding:8px 14px;border:0;border-radius:999px;background:rgba(20,32,26,.72);color:#fff;font-weight:800;cursor:pointer;backdrop-filter:blur(8px)}
+.exit-camera-button[hidden]{display:none}
+body.camera-mode .realign-button{bottom:calc(128px + env(safe-area-inset-bottom))}
+body.camera-mode .placement-actions{bottom:calc(84px + env(safe-area-inset-bottom))}
+body.camera-mode .scan-actions{bottom:calc(84px + env(safe-area-inset-bottom))}
+
+/* Auto-scan guide */
+.scan-guide{position:absolute;inset:0;z-index:6;display:flex;align-items:flex-end;justify-content:center;padding:0 14px calc(150px + env(safe-area-inset-bottom));pointer-events:none}
+.scan-guide[hidden]{display:none}
+.scan-guide-card{width:min(100%,360px);padding:16px 18px;border-radius:20px;background:rgba(20,32,26,.78);color:#fff;text-align:center;backdrop-filter:blur(12px);pointer-events:auto}
+.scan-guide-title{margin:0;font-size:1.08rem;font-weight:800}
+.scan-guide-text{margin:4px 0 12px;font-size:.9rem;opacity:.92}
+.scan-progress{height:8px;border-radius:999px;background:rgba(255,255,255,.25);overflow:hidden}
+.scan-progress span{display:block;height:100%;width:0%;border-radius:inherit;background:#e8a06a;transition:width .35s ease}
+.scan-guide-arrow{margin:8px 0 2px;font-size:1.7rem;line-height:1;animation:scan-sway 1.6s ease-in-out infinite}
+@keyframes scan-sway{0%,100%{transform:translateX(-14px)}50%{transform:translateX(14px)}}
+.scan-simple{margin-top:10px;min-height:44px;background:rgba(255,253,247,.16);color:#fff;border-color:rgba(255,255,255,.4)}
+@media (prefers-reduced-motion:reduce){.scan-guide-arrow{animation:none}}

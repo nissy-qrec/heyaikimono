@@ -1,17 +1,17 @@
 export const SPECIES = {
   shiba: {
     id: 'shiba', label: '柴犬', sub: 'よく寄ってくる', model: 'assets/models/shiba.glb',
-    targetHeight: 0.68, speed: 0.62, defaultName: 'むぎ',
+    targetHeight: 0.56, speed: 0.55, sheenColor: 0xffdfae, defaultName: 'むぎ',
     animations: { idle: ['Idle', 'Idle_2'], walk: ['Walk'], eat: ['Eating'], sleep: ['Idle_2_HeadLow', 'Idle'], call: ['Idle_2', 'Idle'], play: ['Gallop', 'Walk'], pet: ['Idle_2', 'Idle'] },
   },
   cat: {
     id: 'cat', label: '三毛猫', sub: '気まぐれ', model: 'assets/models/calico-cat.glb',
-    targetHeight: 0.5, speed: 0.52, defaultName: 'みけ',
+    targetHeight: 0.44, speed: 0.46, sheenColor: 0xfff0dd, defaultName: 'みけ',
     animations: { idle: ['Idle', 'Sit'], walk: ['Walk', 'Trot'], eat: ['Sit', 'Idle'], sleep: ['Sit', 'Idle'], call: ['Meow', 'Idle'], play: ['Run', 'Trot'], pet: ['Meow', 'Sit'] },
   },
   budgie: {
     id: 'budgie', label: 'セキセイインコ', sub: 'よく飛ぶ', model: 'assets/models/budgerigar.glb',
-    targetHeight: 0.38, speed: 0.9, defaultName: 'そら',
+    targetHeight: 0.3, speed: 0.8, sheenColor: 0xd8f4c8, defaultName: 'そら',
     animations: { idle: ['Idle'], walk: ['Walk'], eat: ['Peck'], sleep: ['Idle'], call: ['Call', 'Idle'], play: ['Fly', 'Glide'], pet: ['Call', 'Idle'], fly: ['Fly'], glide: ['Glide'] },
   },
 };
@@ -36,6 +36,7 @@ export function defaultState() {
     volume: 65,
     pets: { shiba: freshPet('shiba'), cat: freshPet('cat'), budgie: freshPet('budgie') },
     roomPhoto: '',
+    roomMap: null,
     zones: {
       bed: { x: 0.22, y: 0.72 },
       food: { x: 0.76, y: 0.78 },

@@ -1,12 +1,15 @@
 import { SPECIES, loadState, saveState, resetState, currentPet, addDiary, advanceTime, statusSummary, clamp } from './state.js';
 import { PetScene } from './scene.js';
 import { playCall, playEat } from './audio.js';
+import { analyzeRoomImage, sampleLight, defaultRoomMap } from './room.js';
 
 const $ = (selector) => document.querySelector(selector);
 let state = loadState();
 let deferredInstall = null;
 let cameraStream = null;
 let selectedZone = 'bed';
+let draftRoomMap = null;
+let lightTimer = null;
 
 const els = {
   speciesGrid: $('#speciesGrid'), petName: $('#petName'), meters: $('#meters'),
@@ -15,6 +18,9 @@ const els = {
   roomPhoto: $('#roomPhoto'), roomEditor: $('#roomEditor'), roomEditorImage: $('#roomEditorImage'),
   roomInput: $('#roomPhotoInput'), roomHint: $('#roomHint'), cameraVideo: $('#cameraVideo'),
   stopCamera: $('#stopCameraButton'), sound: $('#soundToggle'), volume: $('#volumeRange'),
+  scanOverlay: $('#scanOverlay'), ceilingLine: $('#ceilingLine'), floorLine: $('#floorLine'),
+  ceilingBand: $('#ceilingBand'), floorBand: $('#floorBand'), obstacleLayer: $('#obstacleLayer'),
+  scanHint: $('#scanHint'), scanStatus: $('#scanStatus'), stage: $('#stage'),
 };
 
 const scene = new PetScene($('#sceneMount'), {
@@ -92,6 +98,11 @@ function renderRoom() {
     marker.classList.toggle('selected', marker.dataset.zone === selectedZone);
   });
   scene.setZones(state.zones);
+  if (state.roomMap?.scanned) {
+    els.scanStatus.textContent = `部屋を認識済み（障害物${state.roomMap.obstacles.length}か所）。生き物は障害物を避けて床を歩きます。`;
+  } else {
+    els.scanStatus.textContent = 'まだ部屋を認識していません。カメラか写真で認識してください。';
+  }
 }
 
 function renderSettings() {
@@ -173,26 +184,210 @@ async function startCamera() {
     return;
   }
   try {
+    await requestOrientationPermission();
     cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' } }, audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false,
     });
     els.cameraVideo.srcObject = cameraStream;
     els.cameraVideo.hidden = false;
     els.roomPhoto.hidden = true;
     els.stopCamera.hidden = false;
-    els.activity.textContent = 'カメラの向こうの部屋に、生き物が重なっています';
+    els.activity.textContent = '部屋を認識しています…スマホを部屋に向けてください';
+    els.stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // Let exposure settle, then estimate ceiling / floor / obstacles.
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    if (els.cameraVideo.videoWidth) {
+      beginScan(
+        analyzeRoomImage(els.cameraVideo, els.cameraVideo.videoWidth, els.cameraVideo.videoHeight),
+        '部屋'
+      );
+    }
+    // Keep scene lighting matched to the real room.
+    clearInterval(lightTimer);
+    lightTimer = setInterval(() => {
+      const light = sampleLight(els.cameraVideo);
+      if (light) scene.setAmbientLight(light);
+    }, 1600);
   } catch {
     els.activity.textContent = 'カメラを使えませんでした。許可設定を確認してください。';
   }
 }
 
 function stopCamera() {
+  clearInterval(lightTimer);
+  scene.setSpatialMode(false);
+  els.scanOverlay.hidden = true;
+  els.stage.classList.remove('scanning');
+  draftRoomMap = null;
   cameraStream?.getTracks().forEach((track) => track.stop());
   cameraStream = null;
   els.cameraVideo.srcObject = null;
   els.cameraVideo.hidden = true;
   els.stopCamera.hidden = true;
   renderRoom();
+}
+
+
+// --- Room scanning ---------------------------------------------------------
+function renderScanOverlay() {
+  if (!draftRoomMap) return;
+  const m = draftRoomMap;
+  els.ceilingLine.style.top = `${m.ceilingLine * 100}%`;
+  els.floorLine.style.top = `${m.floorLine * 100}%`;
+  els.ceilingBand.style.height = `${m.ceilingLine * 100}%`;
+  els.floorBand.style.height = `${(1 - m.floorLine) * 100}%`;
+  els.obstacleLayer.innerHTML = '';
+  m.obstacles.forEach((rect, index) => {
+    const div = document.createElement('div');
+    div.className = 'obstacle-rect';
+    div.style.left = `${rect.x * 100}%`;
+    div.style.top = `${rect.y * 100}%`;
+    div.style.width = `${rect.w * 100}%`;
+    div.style.height = `${rect.h * 100}%`;
+    div.innerHTML = `<span>${rect.label || '障害物'} ✕</span>`;
+    div.addEventListener('pointerdown', (event) => {
+      event.stopPropagation();
+      m.obstacles.splice(index, 1);
+      renderScanOverlay();
+    });
+    els.obstacleLayer.appendChild(div);
+  });
+}
+
+function beginScan(analysis, sourceLabel) {
+  draftRoomMap = {
+    ...defaultRoomMap(),
+    ...(state.roomMap || {}),
+    ceilingLine: analysis.ceilingLine,
+    floorLine: analysis.floorLine,
+    obstacles: analysis.obstacles,
+    light: analysis.light,
+    scanned: false,
+  };
+  // Ceiling height estimate: a lower ceiling line in frame means a
+  // taller-looking room; keep it in a believable range.
+  draftRoomMap.ceilingHeight = Math.max(2.0, Math.min(2.9, 2.75 - analysis.ceilingLine * 1.1));
+  els.scanOverlay.hidden = false;
+  els.stage.classList.add('scanning');
+  els.scanHint.textContent = `${sourceLabel}を認識しました。青い線を天井、橙の線を床の境界に合わせ、家具はなぞって囲んでください。囲みをタップすると消えます。`;
+  renderScanOverlay();
+  els.stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function confirmScan() {
+  if (!draftRoomMap) return;
+  draftRoomMap.scanned = true;
+  draftRoomMap.scannedAt = Date.now();
+  draftRoomMap.obstacles = draftRoomMap.obstacles.map(({ suggested, ...rect }) => rect);
+  state.roomMap = draftRoomMap;
+  draftRoomMap = null;
+  els.scanOverlay.hidden = true;
+  els.stage.classList.remove('scanning');
+  scene.setRoomMap(state.roomMap);
+  scene.setZones(state.zones);
+  if (cameraStream) {
+    scene.setSpatialMode(true);
+    els.activity.textContent = '部屋に固定されました。スマホを動かすと見え方が変わります';
+  } else {
+    els.activity.textContent = '認識した部屋で暮らし始めました';
+  }
+  addDiary(state, '部屋を認識しました。');
+  persist(); renderRoom(); renderDiary();
+}
+
+async function requestOrientationPermission() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined'
+      && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      await DeviceOrientationEvent.requestPermission();
+    }
+  } catch { /* orientation is an enhancement; the room still works */ }
+}
+
+function bindScanEvents() {
+  const dragLine = (element, key, min, max) => {
+    element.addEventListener('pointerdown', (event) => {
+      if (!draftRoomMap) return;
+      event.preventDefault();
+      event.stopPropagation();
+      element.setPointerCapture(event.pointerId);
+      const move = (ev) => {
+        const rect = els.stage.getBoundingClientRect();
+        draftRoomMap[key] = Math.max(min, Math.min(max, (ev.clientY - rect.top) / rect.height));
+        if (draftRoomMap.floorLine - draftRoomMap.ceilingLine < 0.18) {
+          if (key === 'floorLine') draftRoomMap.floorLine = draftRoomMap.ceilingLine + 0.18;
+          else draftRoomMap.ceilingLine = draftRoomMap.floorLine - 0.18;
+        }
+        renderScanOverlay();
+      };
+      const up = () => {
+        element.removeEventListener('pointermove', move);
+        element.removeEventListener('pointerup', up);
+      };
+      element.addEventListener('pointermove', move);
+      element.addEventListener('pointerup', up);
+    });
+  };
+  dragLine(els.ceilingLine, 'ceilingLine', 0.02, 0.55);
+  dragLine(els.floorLine, 'floorLine', 0.3, 0.92);
+
+  // Paint an obstacle by dragging on empty scan area.
+  let paintStart = null;
+  let draftRect = null;
+  els.scanOverlay.addEventListener('pointerdown', (event) => {
+    if (!draftRoomMap || event.target.closest('.scan-actions, .scan-line, .obstacle-rect')) return;
+    const rect = els.stage.getBoundingClientRect();
+    paintStart = {
+      x: (event.clientX - rect.left) / rect.width,
+      y: (event.clientY - rect.top) / rect.height,
+    };
+    draftRect = document.createElement('div');
+    draftRect.className = 'obstacle-rect draft';
+    els.obstacleLayer.appendChild(draftRect);
+  });
+  els.scanOverlay.addEventListener('pointermove', (event) => {
+    if (!paintStart || !draftRect) return;
+    const rect = els.stage.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    draftRect.style.left = `${Math.min(paintStart.x, x) * 100}%`;
+    draftRect.style.top = `${Math.min(paintStart.y, y) * 100}%`;
+    draftRect.style.width = `${Math.abs(x - paintStart.x) * 100}%`;
+    draftRect.style.height = `${Math.abs(y - paintStart.y) * 100}%`;
+  });
+  els.scanOverlay.addEventListener('pointerup', (event) => {
+    if (!paintStart) return;
+    const rect = els.stage.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    const obstacle = {
+      x: Math.min(paintStart.x, x), y: Math.min(paintStart.y, y),
+      w: Math.abs(x - paintStart.x), h: Math.abs(y - paintStart.y),
+      label: '家具',
+    };
+    paintStart = null;
+    if (obstacle.w > 0.06 && obstacle.h > 0.05 && draftRoomMap) {
+      draftRoomMap.obstacles.push(obstacle);
+    }
+    renderScanOverlay();
+  });
+
+  $('#confirmScanButton').addEventListener('click', confirmScan);
+  $('#rescanButton').addEventListener('click', () => {
+    if (cameraStream && els.cameraVideo.videoWidth) {
+      beginScan(analyzeRoomImage(els.cameraVideo, els.cameraVideo.videoWidth, els.cameraVideo.videoHeight), '部屋');
+    } else if (state.roomPhoto) {
+      analyzePhoto();
+    }
+  });
+}
+
+async function analyzePhoto() {
+  const img = new Image();
+  img.src = state.roomPhoto;
+  await img.decode().catch(() => {});
+  if (img.naturalWidth) beginScan(analyzeRoomImage(img, img.naturalWidth, img.naturalHeight), '写真の部屋');
 }
 
 function bindEvents() {
@@ -222,7 +417,8 @@ function bindEvents() {
       state.roomPhoto = await compressPhoto(file);
       addDiary(state, '部屋の写真を登録しました。');
       persist(); renderRoom(); renderDiary();
-      els.activity.textContent = '登録した部屋で暮らし始めました';
+      els.activity.textContent = '写真から部屋を認識しています…';
+      await analyzePhoto();
     } catch {
       els.activity.textContent = '写真を読み込めませんでした。別の写真を選んでください。';
     } finally {
@@ -290,6 +486,8 @@ async function init() {
   events.forEach((text) => addDiary(state, text));
   persist();
   bindEvents();
+  bindScanEvents();
+  if (state.roomMap) scene.setRoomMap(state.roomMap);
   renderAll();
   tickClock();
   await switchSpecies(state.species);

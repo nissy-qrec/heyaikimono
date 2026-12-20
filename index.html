@@ -1,150 +1,76 @@
 <!doctype html>
-<!--
-This product includes the XR Engine software developed by Niantic Spatial, Inc.
-Copyright © 2026 Niantic Spatial, Inc. All rights reserved.
-License: https://github.com/8thwall/engine/blob/main/LICENSE
--->
 <html lang="ja">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#234237">
-  <meta name="description" content="柴犬・三毛猫・セキセイインコが部屋で暮らす、無料の3D育成Webアプリ。部屋写真登録、カメラ重ね表示、お世話、日記までブラウザで遊べます。課金なし。">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="部屋の生き物">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon-192.png">
-  <link rel="stylesheet" href="assets/css/app.css">
-  <title>部屋に住む生き物 | 無料で遊べる公式サイト</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AR将棋・リバーシ | 無料ARボードゲーム</title>
+<meta name="description" content="将棋とリバーシを3D盤で遊べる無料ARボードゲーム。CPU対戦と同室2人対戦、カメラ表示対応。">
+<link rel="stylesheet" href="assets/css/app.css">
 </head>
 <body>
-  <div class="page">
-    <header class="hero">
-      <p class="eyebrow">無料・課金なし</p>
-      <h1>部屋に住む生き物</h1>
-      <p class="lead">柴犬、三毛猫、セキセイインコ。あなたの部屋で、それぞれのペースで暮らします。</p>
-      <div class="hero-actions">
-        <a class="button primary" href="ar.html">ARで会う</a>
-        <button class="button ghost" id="installButton" type="button">ホーム画面に追加</button>
-      </div>
-      <p class="hero-note">ボタンを押すと全画面ARになります。カメラ映像の上に、生き物がすぐ実寸で現れます。</p>
-    </header>
+<video id="cameraVideo" autoplay playsinline muted hidden></video>
+<div id="stage" aria-label="3D盤"></div>
 
-    <main id="app" class="app" aria-label="部屋に住む生き物 アプリ">
-      <section class="stage-card" aria-label="生き物のいる部屋">
-        <div class="stage" id="stage">
-          <img id="roomPhoto" class="room-photo" alt="" hidden>
-          <div id="sceneMount" class="scene-mount" aria-label="3Dの生き物が生活する部屋"></div>
-          <div class="stage-top">
-            <span id="clockLabel" class="pill">--:--</span>
-            <span id="modeLabel" class="pill">やさしいモード</span>
-          </div>
-          <p id="activityLabel" class="activity" role="status" aria-live="polite">部屋の様子を見ています</p>
-          <p id="loadingLabel" class="loading">生き物を呼んでいます…</p>
-          <div id="scanOverlay" class="scan-overlay" hidden>
-            <div class="scan-band ceiling-band" id="ceilingBand"><span>天井</span></div>
-            <div class="scan-band floor-band" id="floorBand"><span>床</span></div>
-            <div class="scan-line ceiling-line" id="ceilingLine" role="slider" aria-label="天井の境界" tabindex="0"><span>天井の境界（ドラッグで調整）</span></div>
-            <div class="scan-line floor-line" id="floorLine" role="slider" aria-label="床の境界" tabindex="0"><span>床の境界（ドラッグで調整）</span></div>
-            <div id="obstacleLayer" class="obstacle-layer"></div>
-            <p class="scan-hint" id="scanHint">部屋を認識しました。線をドラッグで直し、家具はなぞって囲んでください。囲みをタップすると消えます。</p>
-            <div class="scan-actions">
-              <button class="button ghost" id="rescanButton" type="button">もう一度認識</button>
-              <button class="button primary" id="confirmScanButton" type="button">この部屋で暮らす</button>
-            </div>
-          </div>
-        </div>
-        <div class="care-grid" aria-label="お世話">
-          <button type="button" data-care="feed"><span aria-hidden="true">●</span>餌をあげる</button>
-          <button type="button" data-care="call"><span aria-hidden="true">◎</span>呼ぶ</button>
-          <button type="button" data-care="play"><span aria-hidden="true">○</span>遊ぶ</button>
-          <button type="button" data-care="pet"><span aria-hidden="true">♡</span>なでる</button>
-        </div>
-      </section>
+<main id="ui">
+  <header>
+    <h1>AR将棋・リバーシ</h1>
+    <div class="tabs" role="tablist">
+      <button id="tabShogi" class="tab active">将棋</button>
+      <button id="tabReversi" class="tab">リバーシ</button>
+    </div>
+  </header>
 
-      <section class="panel" aria-labelledby="speciesTitle">
-        <div class="panel-heading"><h2 id="speciesTitle">一緒に暮らす生き物</h2><p>3種とも無料で、いつでも呼び替えられます。</p></div>
-        <div class="species-grid" id="speciesGrid"></div>
-        <label class="field"><span>名前</span><input id="petName" type="text" maxlength="12" autocomplete="off" placeholder="名前をつける"></label>
-      </section>
+  <section class="panel controls">
+    <button id="cpuMode" class="primary">CPUと対戦</button>
+    <button id="duoMode">2人で対戦</button>
+    <button id="cameraBtn">カメラで遊ぶ</button>
+    <button id="exitCameraBtn" hidden>カメラ終了</button>
+  </section>
 
-      <section class="panel" aria-labelledby="statusTitle">
-        <div class="panel-heading"><h2 id="statusTitle">今日の様子</h2><p id="statusSummary">元気に過ごしています。</p></div>
-        <div class="meters" id="meters"></div>
-        <div class="segmented" role="group" aria-label="命のモード">
-          <button type="button" data-mode="gentle">やさしい</button>
-          <button type="button" data-mode="serious">本気</button>
-        </div>
-        <p class="note">本気モードでは、長く餌がないと体調を崩し、お別れになることがあります。</p>
-      </section>
+  <section class="panel status">
+    <div id="turnLabel">先手の番</div>
+    <div id="score"></div>
+    <div id="message" role="status"></div>
+  </section>
 
-      <section class="panel" aria-labelledby="roomTitle">
-        <div class="panel-heading"><h2 id="roomTitle">部屋で会う</h2><p>ボタン1つで全画面ARになります。カメラ映像の上に生き物がすぐ現れ、スマホを動かすと見え方が変わります。歩いた距離までは測れません。映像はこの端末内だけで処理されます。</p></div>
-        <p class="note" id="scanStatus">まだ部屋を認識していません。</p>
-        <div class="button-row">
-          <a class="button primary" href="ar.html">ARで会う</a>
-        </div>
-        <details class="detail-settings">
-          <summary>詳しく部屋を設定する（任意）</summary>
-          <p class="note">床・天井・家具を手で直したいときだけ使ってください。ふだんは不要です。</p>
-          <div class="button-row">
-            <label class="button secondary file-button">部屋の写真を選ぶ<input id="roomPhotoInput" type="file" accept="image/*" capture="environment"></label>
-            <a class="button secondary" href="ar.html">ARページを開く</a>
-          </div>
-        </details>
-        <div class="room-editor" id="roomEditor" hidden>
-          <img id="roomEditorImage" alt="登録した部屋の写真">
-          <button class="zone-marker bed" type="button" data-zone="bed">寝床</button>
-          <button class="zone-marker food" type="button" data-zone="food">ごはん</button>
-          <button class="zone-marker perch" type="button" data-zone="perch">止まり木</button>
-        </div>
-        <p class="note" id="roomHint">写真を選ぶと、場所の指定ができます。マーカーを選んでから写真をタップしてください。</p>
-        <div class="button-row compact">
-          <button class="text-button" id="clearRoomButton" type="button">写真を外す</button>
-        </div>
-      </section>
+  <section id="handPanel" class="panel">
+    <div class="handRow"><span class="handName">後手の持ち駒</span><div id="handGote" class="hand"></div></div>
+    <div class="handRow"><span class="handName">先手の持ち駒</span><div id="handSente" class="hand"></div></div>
+  </section>
 
-      <section class="panel" aria-labelledby="diaryTitle">
-        <div class="panel-heading"><h2 id="diaryTitle">生活日記</h2><p>見ていない間の様子も、ここに残ります。</p></div>
-        <ol class="diary" id="diaryList"></ol>
-      </section>
+  <section class="panel controls">
+    <button id="restartBtn">最初から</button>
+    <button id="resignBtn">投了</button>
+  </section>
 
-      <section class="panel" aria-labelledby="settingsTitle">
-        <div class="panel-heading"><h2 id="settingsTitle">設定</h2></div>
-        <label class="toggle-row"><span>鳴き声</span><input id="soundToggle" type="checkbox" checked></label>
-        <label class="field"><span>音量</span><input id="volumeRange" type="range" min="0" max="100" value="65"></label>
-        <button class="button secondary wide" id="resetButton" type="button">最初から始める</button>
-      </section>
+  <details class="panel rules">
+    <summary>ルール</summary>
+    <p id="ruleText"></p>
+  </details>
+</main>
 
-      <section class="panel prose" aria-labelledby="aboutTitle">
-        <h2 id="aboutTitle">このアプリについて</h2>
-        <p>生き物は部屋をタップして動かすものではありません。歩く、止まる、見回す、眠る、寄ってくる。自分の意思で暮らす姿を見守り、餌・呼ぶ・遊ぶ・なでるで関わります。</p>
-        <p>カメラ映像は端末内で処理するだけで、送信しません。床・天井・障害物の認識は映像解析とあなたの補正によるもので、常時監視は行いません。ARモードでは全画面のカメラ映像の上に生き物が実寸で現れ、スマホの向きに合わせて見え方が変わります。歩いた距離までは測れないため、立ち位置を決めて見回す使い方が合います。</p>
-        <h3>ホーム画面に追加</h3>
-        <p>iPhoneではSafariでこのページを開き、共有ボタンから「ホーム画面に追加」を選んでください。追加後はアプリのように全画面で開きます。</p>
-        <h3>クレジット</h3>
-        <ul class="credits">
-          <li>柴犬：「Shiba Inu Dog」by <a href="https://mint.gg/free-3d-models/shiba-inu-dog" target="_blank" rel="noopener">Mint</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>）</li>
-          <li>三毛猫：「Calico Cat」by <a href="https://mint.gg/free-3d-models/calico-cat" target="_blank" rel="noopener">Mint</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>）</li>
-          <li>セキセイインコ：「Budgie Parakeet」by <a href="https://mint.gg/free-3d-models/budgie-parakeet" target="_blank" rel="noopener">Mint</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>）</li>
-          <li>3D表示：Three.js（MIT License）</li>
-        </ul>
-      </section>
-    </main>
-    <footer><p>部屋に住む生き物 — すべて無料、課金なし。</p></footer>
+<div id="promote" hidden>
+  <div class="card">
+    <h2>成りますか？</h2>
+    <div class="controls">
+      <button id="promoteYes" class="primary">成る</button>
+      <button id="promoteNo">成らない</button>
+    </div>
   </div>
+</div>
 
-  <dialog id="installDialog" class="dialog">
-    <h2>ホーム画面に追加</h2>
-    <p>iPhoneのSafariで共有ボタンを押し、「ホーム画面に追加」を選んでください。</p>
-    <p>AndroidのChromeでは、メニューから「ホーム画面に追加」または「アプリをインストール」を選んでください。</p>
-    <button class="button primary wide" id="closeInstallDialog" type="button">閉じる</button>
-  </dialog>
+<div id="result" hidden>
+  <div class="card">
+    <h2 id="resultTitle"></h2>
+    <p id="resultBody"></p>
+    <button id="againBtn" class="primary">もう一度遊ぶ</button>
+  </div>
+</div>
 
-  <script src="assets/js/vendor/three.min.js"></script>
-  <script type="module" src="assets/js/app.js"></script>
+<script src="assets/js/vendor/three.min.js"></script>
+<script src="assets/js/shogi.js"></script>
+<script src="assets/js/reversi.js"></script>
+<script src="assets/js/scene.js"></script>
+<script src="assets/js/main.js"></script>
 </body>
 </html>

@@ -4,24 +4,27 @@
 
 ## 3Dモデル
 
-- 柴犬: 「Shiba Inu」by Quaternius  
-  出典: https://poly.pizza/m/y4wdQpg767  
-  ライセンス: CC0 1.0（https://creativecommons.org/publicdomain/zero/1.0/）  
-  ファイル: `assets/models/shiba.glb`（Web表示用に軽量化）
+3種とも Mint の CC0 モデルを使用しています。PBRテクスチャ（baseColor / metallicRoughness / normal）付きで、Web表示用にテクスチャを1024pxへ軽量化しています。静止メッシュのため、歩行・食事・睡眠・飛行の動きはアプリ側のプロシージャルモーションで表現しています。
 
-- 三毛猫: 「Calico Cat」by vinish.dev  
-  出典: https://vinish.dev/free-3d-models/cats  
-  ライセンス: CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）  
-  ファイル: `assets/models/calico-cat.glb`（Web表示用に軽量化）
+- 柴犬: 「Shiba Inu Dog」by Mint
+  出典: https://mint.gg/free-3d-models/shiba-inu-dog
+  ライセンス: CC0 1.0（https://creativecommons.org/publicdomain/zero/1.0/）
+  ファイル: `assets/models/shiba.glb`
 
-- セキセイインコ: 「Budgerigar」by vinish.dev  
-  出典: https://vinish.dev/free-3d-models/parrots-and-tropical-birds  
-  ライセンス: CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）  
-  ファイル: `assets/models/budgerigar.glb`（Web表示用に軽量化）
+- 三毛猫: 「Calico Cat」by Mint
+  出典: https://mint.gg/free-3d-models/calico-cat
+  ライセンス: CC0 1.0（https://creativecommons.org/publicdomain/zero/1.0/）
+  ファイル: `assets/models/calico-cat.glb`
+
+- セキセイインコ: 「Budgie Parakeet」by Mint
+  出典: https://mint.gg/free-3d-models/budgie-parakeet
+  ライセンス: CC0 1.0（https://creativecommons.org/publicdomain/zero/1.0/）
+  ファイル: `assets/models/budgerigar.glb`
 
 ## ライブラリ
 
-- Three.js: MIT License  
+- Three.js: MIT License
   ファイル: `assets/js/vendor/three.min.js`
 
 鳴き声はWeb Audioで合成しており、外部音声素材は使用していません。
+部屋の認識（床・天井・障害物の推定）は端末内の画像解析で行い、映像・写真は送信しません。

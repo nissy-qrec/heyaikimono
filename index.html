@@ -39,6 +39,18 @@
           </div>
           <p id="activityLabel" class="activity" role="status" aria-live="polite">部屋の様子を見ています</p>
           <p id="loadingLabel" class="loading">生き物を呼んでいます…</p>
+          <div id="scanOverlay" class="scan-overlay" hidden>
+            <div class="scan-band ceiling-band" id="ceilingBand"><span>天井</span></div>
+            <div class="scan-band floor-band" id="floorBand"><span>床</span></div>
+            <div class="scan-line ceiling-line" id="ceilingLine" role="slider" aria-label="天井の境界" tabindex="0"><span>天井の境界（ドラッグで調整）</span></div>
+            <div class="scan-line floor-line" id="floorLine" role="slider" aria-label="床の境界" tabindex="0"><span>床の境界（ドラッグで調整）</span></div>
+            <div id="obstacleLayer" class="obstacle-layer"></div>
+            <p class="scan-hint" id="scanHint">部屋を認識しました。線をドラッグで直し、家具はなぞって囲んでください。囲みをタップすると消えます。</p>
+            <div class="scan-actions">
+              <button class="button ghost" id="rescanButton" type="button">もう一度認識</button>
+              <button class="button primary" id="confirmScanButton" type="button">この部屋で暮らす</button>
+            </div>
+          </div>
         </div>
         <div class="care-grid" aria-label="お世話">
           <button type="button" data-care="feed"><span aria-hidden="true">●</span>餌をあげる</button>
@@ -65,10 +77,11 @@
       </section>
 
       <section class="panel" aria-labelledby="roomTitle">
-        <div class="panel-heading"><h2 id="roomTitle">部屋を登録する</h2><p>部屋の写真を選び、寝床・ごはん・止まり木の場所を写真上で指定できます。写真はこの端末内だけに保存されます。</p></div>
+        <div class="panel-heading"><h2 id="roomTitle">部屋を認識する</h2><p>カメラか写真から、床・天井・家具（障害物）を認識してから生き物が暮らします。生き物は部屋の場所に固定され、スマホを動かすと見え方が変わります。映像と写真はこの端末内だけで処理されます。</p></div>
+        <p class="note" id="scanStatus">まだ部屋を認識していません。</p>
         <div class="button-row">
           <label class="button secondary file-button">部屋の写真を選ぶ<input id="roomPhotoInput" type="file" accept="image/*" capture="environment"></label>
-          <button class="button secondary" id="cameraButton" type="button">カメラで重ねる</button>
+          <button class="button secondary" id="cameraButton" type="button">カメラで部屋を認識する</button>
         </div>
         <div class="room-editor" id="roomEditor" hidden>
           <img id="roomEditorImage" alt="登録した部屋の写真">
@@ -98,14 +111,14 @@
       <section class="panel prose" aria-labelledby="aboutTitle">
         <h2 id="aboutTitle">このアプリについて</h2>
         <p>生き物は部屋をタップして動かすものではありません。歩く、止まる、見回す、眠る、寄ってくる。自分の意思で暮らす姿を見守り、餌・呼ぶ・遊ぶ・なでるで関わります。</p>
-        <p>カメラは端末内で表示するだけで、映像を送信しません。部屋の完全スキャンや常時監視は行いません。</p>
+        <p>カメラ映像は端末内で処理するだけで、送信しません。床・天井・障害物の認識は映像解析とあなたの補正によるもので、常時監視は行いません。スマホの向きに合わせて生き物が部屋に固定されて見えますが、歩いて近づく距離までは測れないため、立ち位置は固定したまま見回す使い方が合います。</p>
         <h3>ホーム画面に追加</h3>
         <p>iPhoneではSafariでこのページを開き、共有ボタンから「ホーム画面に追加」を選んでください。追加後はアプリのように全画面で開きます。</p>
         <h3>クレジット</h3>
         <ul class="credits">
-          <li>柴犬：「Shiba Inu」by <a href="https://poly.pizza/m/y4wdQpg767" target="_blank" rel="noopener">Quaternius</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>）</li>
-          <li>三毛猫：「Calico Cat」by <a href="https://vinish.dev/free-3d-models/cats" target="_blank" rel="noopener">vinish.dev</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>、軽量化して使用）</li>
-          <li>セキセイインコ：「Budgerigar」by <a href="https://vinish.dev/free-3d-models/parrots-and-tropical-birds" target="_blank" rel="noopener">vinish.dev</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>、軽量化して使用）</li>
+          <li>柴犬：「Shiba Inu Dog」by <a href="https://mint.gg/free-3d-models/shiba-inu-dog" target="_blank" rel="noopener">Mint</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>）</li>
+          <li>三毛猫：「Calico Cat」by <a href="https://mint.gg/free-3d-models/calico-cat" target="_blank" rel="noopener">Mint</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>）</li>
+          <li>セキセイインコ：「Budgie Parakeet」by <a href="https://mint.gg/free-3d-models/budgie-parakeet" target="_blank" rel="noopener">Mint</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>）</li>
           <li>3D表示：Three.js（MIT License）</li>
         </ul>
       </section>

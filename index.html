@@ -27,9 +27,10 @@ License: https://github.com/8thwall/engine/blob/main/LICENSE
       <h1>部屋に住む生き物</h1>
       <p class="lead">柴犬、三毛猫、セキセイインコ。あなたの部屋で、それぞれのペースで暮らします。</p>
       <div class="hero-actions">
-        <a class="button primary" href="#app">いますぐ遊ぶ</a>
+        <button class="button primary" id="arStartButton" type="button">ARで会う</button>
         <button class="button ghost" id="installButton" type="button">ホーム画面に追加</button>
       </div>
+      <p class="hero-note">ボタンを押すと全画面ARになります。スマホをゆっくり動かすだけで床を見つけて、生き物が現れます。</p>
     </header>
 
     <main id="app" class="app" aria-label="部屋に住む生き物 アプリ">
@@ -39,15 +40,25 @@ License: https://github.com/8thwall/engine/blob/main/LICENSE
           <video id="cameraVideo" class="camera-video" autoplay playsinline muted hidden></video>
           <div id="sceneMount" class="scene-mount" aria-label="3Dの生き物が生活する部屋"></div>
           <canvas id="xrCanvas" class="xr-canvas" aria-label="ARで部屋に固定された生き物" hidden></canvas>
+          <div id="scanGuide" class="scan-guide" hidden>
+            <div class="scan-guide-card">
+              <p class="scan-guide-title" id="scanGuideTitle">床を探しています</p>
+              <p class="scan-guide-text" id="scanGuideText">スマホをゆっくり左右に動かしてください</p>
+              <div class="scan-progress" role="progressbar" aria-label="スキャンの進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="scanProgress"><span id="scanProgressFill"></span></div>
+              <p class="scan-guide-arrow" id="scanGuideArrow" aria-hidden="true">↔</p>
+              <button class="button ghost scan-simple" id="simpleModeButton" type="button">待たずに始める</button>
+            </div>
+          </div>
           <div id="placementOverlay" class="placement-overlay" hidden>
             <div class="reticle" aria-hidden="true"></div>
-            <p class="placement-hint" id="placementHint">床に丸を合わせて「ここに置く」を押してください。床をタップしても置けます。</p>
+            <p class="placement-hint" id="placementHint">床に丸を合わせて「ここに置く」を押してください。</p>
             <div class="placement-actions">
               <button class="button ghost" id="alignButton" type="button">向きを合わせる</button>
               <button class="button primary" id="placeButton" type="button">ここに置く</button>
             </div>
           </div>
           <button class="realign-button" id="realignButton" type="button" hidden>位置を直す</button>
+          <button class="exit-camera-button" id="exitCameraButton" type="button" hidden>✕ 終了</button>
           <div class="stage-top">
             <span id="clockLabel" class="pill">--:--</span>
             <span id="modeLabel" class="pill">やさしいモード</span>
@@ -92,12 +103,19 @@ License: https://github.com/8thwall/engine/blob/main/LICENSE
       </section>
 
       <section class="panel" aria-labelledby="roomTitle">
-        <div class="panel-heading"><h2 id="roomTitle">部屋を認識する</h2><p>カメラか写真から、床・天井・家具（障害物）を認識してから生き物が暮らします。生き物は部屋の場所に固定され、スマホを動かすと見え方が変わります。映像と写真はこの端末内だけで処理されます。</p></div>
+        <div class="panel-heading"><h2 id="roomTitle">部屋で会う</h2><p>ボタン1つで全画面ARになります。スマホをゆっくり動かすだけで床を自動で見つけて、生き物が現れます。映像はこの端末内だけで処理されます。</p></div>
         <p class="note" id="scanStatus">まだ部屋を認識していません。</p>
         <div class="button-row">
-          <label class="button secondary file-button">部屋の写真を選ぶ<input id="roomPhotoInput" type="file" accept="image/*" capture="environment"></label>
-          <button class="button secondary" id="cameraButton" type="button">カメラで部屋を認識する</button>
+          <button class="button primary" id="cameraButton" type="button">ARで会う</button>
         </div>
+        <details class="detail-settings">
+          <summary>詳しく部屋を設定する（任意）</summary>
+          <p class="note">床・天井・家具を手で直したいときだけ使ってください。ふだんは不要です。</p>
+          <div class="button-row">
+            <label class="button secondary file-button">部屋の写真を選ぶ<input id="roomPhotoInput" type="file" accept="image/*" capture="environment"></label>
+            <button class="button secondary" id="detailCameraButton" type="button">カメラで詳しく認識</button>
+          </div>
+        </details>
         <div class="room-editor" id="roomEditor" hidden>
           <img id="roomEditorImage" alt="登録した部屋の写真">
           <button class="zone-marker bed" type="button" data-zone="bed">寝床</button>

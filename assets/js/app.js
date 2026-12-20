@@ -2,6 +2,7 @@ import { SPECIES, loadState, saveState, resetState, currentPet, addDiary, advanc
 import { PetScene } from './scene.js';
 import { playCall, playEat } from './audio.js';
 import { analyzeRoomImage, sampleLight, defaultRoomMap } from './room.js';
+import { startXRSession } from './xr8.js';
 
 const $ = (selector) => document.querySelector(selector);
 let state = loadState();
@@ -10,6 +11,8 @@ let cameraStream = null;
 let selectedZone = 'bed';
 let draftRoomMap = null;
 let lightTimer = null;
+let xrSession = null;
+let xrPlaced = false;
 
 const els = {
   speciesGrid: $('#speciesGrid'), petName: $('#petName'), meters: $('#meters'),
@@ -21,6 +24,9 @@ const els = {
   scanOverlay: $('#scanOverlay'), ceilingLine: $('#ceilingLine'), floorLine: $('#floorLine'),
   ceilingBand: $('#ceilingBand'), floorBand: $('#floorBand'), obstacleLayer: $('#obstacleLayer'),
   scanHint: $('#scanHint'), scanStatus: $('#scanStatus'), stage: $('#stage'),
+  xrCanvas: $('#xrCanvas'), sceneMount: $('#sceneMount'),
+  placementOverlay: $('#placementOverlay'), placementHint: $('#placementHint'),
+  realignButton: $('#realignButton'),
 };
 
 const scene = new PetScene($('#sceneMount'), {
@@ -178,7 +184,7 @@ async function compressPhoto(file) {
   return canvas.toDataURL('image/jpeg', 0.74);
 }
 
-async function startCamera() {
+async function startCamera({ skipScan = false } = {}) {
   if (!navigator.mediaDevices?.getUserMedia) {
     els.activity.textContent = 'このブラウザではカメラを使えません。';
     return;
@@ -195,9 +201,13 @@ async function startCamera() {
     els.stopCamera.hidden = false;
     els.activity.textContent = '部屋を認識しています…スマホを部屋に向けてください';
     els.stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (skipScan) {
+      scene.setSpatialMode(true);
+      els.activity.textContent = '部屋に固定されました。スマホを動かすと見え方が変わります';
+    }
     // Let exposure settle, then estimate ceiling / floor / obstacles.
     await new Promise((resolve) => setTimeout(resolve, 900));
-    if (els.cameraVideo.videoWidth) {
+    if (!skipScan && els.cameraVideo.videoWidth) {
       beginScan(
         analyzeRoomImage(els.cameraVideo, els.cameraVideo.videoWidth, els.cameraVideo.videoHeight),
         '部屋'
@@ -216,6 +226,13 @@ async function startCamera() {
 
 function stopCamera() {
   clearInterval(lightTimer);
+  if (xrSession) { xrSession.stop(); xrSession = null; }
+  if (scene.xrActive) scene.detachFromXR();
+  xrPlaced = false;
+  els.xrCanvas.hidden = true;
+  els.sceneMount.hidden = false;
+  els.placementOverlay.hidden = true;
+  els.realignButton.hidden = true;
   scene.setSpatialMode(false);
   els.scanOverlay.hidden = true;
   els.stage.classList.remove('scanning');
@@ -287,13 +304,110 @@ function confirmScan() {
   scene.setRoomMap(state.roomMap);
   scene.setZones(state.zones);
   if (cameraStream) {
-    scene.setSpatialMode(true);
-    els.activity.textContent = '部屋に固定されました。スマホを動かすと見え方が変わります';
+    transitionToXR();
   } else {
     els.activity.textContent = '認識した部屋で暮らし始めました';
   }
   addDiary(state, '部屋を認識しました。');
   persist(); renderRoom(); renderDiary();
+}
+
+// --- 8th Wall 6DoF AR ------------------------------------------------------
+// After the room scan, hand the camera to the SLAM engine so the animal is
+// anchored to the real floor: walking closer or around it changes the view
+// correctly. Any failure falls back to the DeviceOrientation 3DoF camera.
+async function transitionToXR() {
+  els.loading.hidden = false;
+  els.loading.textContent = '空間認識を準備しています…';
+  clearInterval(lightTimer);
+  cameraStream?.getTracks().forEach((track) => track.stop());
+  cameraStream = null;
+  els.cameraVideo.srcObject = null;
+  try {
+    xrSession = await startXRSession(els.xrCanvas, {
+      onStart: (ctx) => {
+        scene.attachToXR(ctx);
+        els.xrCanvas.hidden = false;
+        els.sceneMount.hidden = true;
+        els.cameraVideo.hidden = true;
+        els.roomPhoto.hidden = true;
+        els.stopCamera.hidden = false;
+        xrPlaced = false;
+        els.placementOverlay.hidden = false;
+        els.realignButton.hidden = true;
+        els.activity.textContent = '床に丸を合わせて置いてください';
+      },
+      onTracking: (status) => {
+        if (xrPlaced && status && status !== 'NORMAL') {
+          els.activity.textContent = '空間を認識中です。スマホをゆっくり動かしてください';
+        }
+      },
+    });
+  } catch (error) {
+    console.warn('8th Wall unavailable, falling back to 3DoF camera', error);
+    xrSession = null;
+    if (scene.xrActive) scene.detachFromXR();
+    els.xrCanvas.hidden = true;
+    els.sceneMount.hidden = false;
+    els.placementOverlay.hidden = true;
+    await startCamera({ skipScan: true });
+  } finally {
+    els.loading.hidden = true;
+  }
+}
+
+function placeAtHit(hit) {
+  const yaw = scene.facingYaw();
+  if (hit?.position) {
+    scene.placeWorldAnchor(
+      { x: hit.position.x, y: Math.max(-0.25, Math.min(0.45, hit.position.y)), z: hit.position.z },
+      yaw,
+    );
+  } else {
+    // No surface estimate yet: keep the default anchor, just align facing.
+    const current = scene.world.position;
+    scene.placeWorldAnchor(
+      { x: current.x, y: 0, z: current.z - 0.85 },
+      yaw,
+    );
+  }
+  xrPlaced = true;
+  els.placementOverlay.hidden = true;
+  els.realignButton.hidden = false;
+  els.activity.textContent = '部屋の床に固定されました。歩いて近づけます';
+  addDiary(state, 'ARで部屋の床に固定しました。');
+  persist(); renderDiary();
+}
+
+function bindPlacementEvents() {
+  $('#placeButton').addEventListener('click', () => {
+    placeAtHit(xrSession?.hitTest(0.5, 0.58));
+  });
+  $('#alignButton').addEventListener('click', () => {
+    const hit = xrSession?.hitTest(0.5, 0.58);
+    if (hit?.position) {
+      scene.placeWorldAnchor(
+        { x: hit.position.x, y: Math.max(-0.25, Math.min(0.45, hit.position.y)), z: hit.position.z },
+        scene.facingYaw(),
+      );
+    }
+    els.placementHint.textContent = '向きを合わせました。床に丸を合わせて「ここに置く」を押してください。';
+  });
+  els.placementOverlay.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('.placement-actions')) return;
+    const rect = els.stage.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    const hit = xrSession?.hitTest(x, y);
+    if (hit?.position) placeAtHit(hit);
+    else els.placementHint.textContent = '床を認識できませんでした。スマホをゆっくり動かして、もう一度タップしてください。';
+  });
+  els.realignButton.addEventListener('click', () => {
+    xrPlaced = false;
+    els.placementOverlay.hidden = false;
+    els.realignButton.hidden = true;
+    els.placementHint.textContent = '床に丸を合わせて「ここに置く」を押してください。床をタップしても置けます。';
+  });
 }
 
 async function requestOrientationPermission() {
@@ -487,6 +601,7 @@ async function init() {
   persist();
   bindEvents();
   bindScanEvents();
+  bindPlacementEvents();
   if (state.roomMap) scene.setRoomMap(state.roomMap);
   renderAll();
   tickClock();

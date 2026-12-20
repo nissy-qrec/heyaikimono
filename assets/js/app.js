@@ -1,37 +1,24 @@
 import { SPECIES, loadState, saveState, resetState, currentPet, addDiary, advanceTime, statusSummary, clamp } from './state.js';
 import { PetScene } from './scene.js';
 import { playCall, playEat } from './audio.js';
-import { analyzeRoomImage, sampleLight, defaultRoomMap } from './room.js';
-import { startXRSession } from './xr8.js';
+import { analyzeRoomImage, defaultRoomMap } from './room.js';
 
 const $ = (selector) => document.querySelector(selector);
 let state = loadState();
 let deferredInstall = null;
-let cameraStream = null;
 let selectedZone = 'bed';
 let draftRoomMap = null;
-let lightTimer = null;
-let xrSession = null;
-let xrPlaced = false;
-let autoScanTimer = null;
-let trackingNormal = false;
 
 const els = {
   speciesGrid: $('#speciesGrid'), petName: $('#petName'), meters: $('#meters'),
   statusSummary: $('#statusSummary'), activity: $('#activityLabel'), loading: $('#loadingLabel'),
   clock: $('#clockLabel'), modeLabel: $('#modeLabel'), diary: $('#diaryList'),
   roomPhoto: $('#roomPhoto'), roomEditor: $('#roomEditor'), roomEditorImage: $('#roomEditorImage'),
-  roomInput: $('#roomPhotoInput'), roomHint: $('#roomHint'), cameraVideo: $('#cameraVideo'),
-  stopCamera: $('#stopCameraButton'), sound: $('#soundToggle'), volume: $('#volumeRange'),
+  roomInput: $('#roomPhotoInput'), roomHint: $('#roomHint'),
+  sound: $('#soundToggle'), volume: $('#volumeRange'),
   scanOverlay: $('#scanOverlay'), ceilingLine: $('#ceilingLine'), floorLine: $('#floorLine'),
   ceilingBand: $('#ceilingBand'), floorBand: $('#floorBand'), obstacleLayer: $('#obstacleLayer'),
   scanHint: $('#scanHint'), scanStatus: $('#scanStatus'), stage: $('#stage'),
-  xrCanvas: $('#xrCanvas'), sceneMount: $('#sceneMount'),
-  placementOverlay: $('#placementOverlay'), placementHint: $('#placementHint'),
-  realignButton: $('#realignButton'), exitCamera: $('#exitCameraButton'),
-  scanGuide: $('#scanGuide'), scanGuideTitle: $('#scanGuideTitle'),
-  scanGuideText: $('#scanGuideText'), scanGuideArrow: $('#scanGuideArrow'),
-  scanProgress: $('#scanProgress'), scanProgressFill: $('#scanProgressFill'),
 };
 
 const scene = new PetScene($('#sceneMount'), {
@@ -93,7 +80,7 @@ function renderDiary() {
 
 function renderRoom() {
   const hasPhoto = Boolean(state.roomPhoto);
-  els.roomPhoto.hidden = !hasPhoto || Boolean(cameraStream);
+  els.roomPhoto.hidden = !hasPhoto;
   if (hasPhoto) {
     els.roomPhoto.src = state.roomPhoto;
     els.roomEditorImage.src = state.roomPhoto;
@@ -189,103 +176,6 @@ async function compressPhoto(file) {
   return canvas.toDataURL('image/jpeg', 0.74);
 }
 
-// --- Fullscreen AR ---------------------------------------------------------
-// One button -> the whole phone screen becomes AR. iPhone Safari has no
-// element fullscreen API, so CSS pins the stage to the viewport instead
-// (body.camera-mode); where requestFullscreen exists we also use it.
-function enterCameraMode() {
-  document.body.classList.add('camera-mode');
-  els.exitCamera.hidden = false;
-  try { els.stage.requestFullscreen?.().catch?.(() => {}); } catch { /* pseudo-fullscreen */ }
-  requestAnimationFrame(() => scene.resize());
-}
-
-function exitCameraMode() {
-  document.body.classList.remove('camera-mode');
-  els.exitCamera.hidden = true;
-  els.scanGuide.hidden = true;
-  if (document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
-  requestAnimationFrame(() => scene.resize());
-}
-
-async function startSimpleAR() {
-  enterCameraMode();
-  els.loading.hidden = false;
-  els.loading.textContent = 'カメラを準備しています…';
-  try {
-    await requestOrientationPermission();
-    await transitionToXR({ auto: true });
-  } finally {
-    els.loading.hidden = true;
-  }
-}
-
-async function startCamera({ skipScan = false } = {}) {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    els.activity.textContent = 'このブラウザではカメラを使えません。';
-    return;
-  }
-  enterCameraMode();
-  try {
-    await requestOrientationPermission();
-    cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
-      audio: false,
-    });
-    els.cameraVideo.srcObject = cameraStream;
-    els.cameraVideo.hidden = false;
-    els.roomPhoto.hidden = true;
-    els.stopCamera.hidden = false;
-    els.activity.textContent = '部屋を認識しています…スマホを部屋に向けてください';
-    if (skipScan) {
-      scene.setSpatialMode(true);
-      els.activity.textContent = '部屋に固定されました。スマホを動かすと見え方が変わります';
-    }
-    // Let exposure settle, then estimate ceiling / floor / obstacles.
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    if (!skipScan && els.cameraVideo.videoWidth) {
-      beginScan(
-        analyzeRoomImage(els.cameraVideo, els.cameraVideo.videoWidth, els.cameraVideo.videoHeight),
-        '部屋'
-      );
-    }
-    // Keep scene lighting matched to the real room.
-    clearInterval(lightTimer);
-    lightTimer = setInterval(() => {
-      const light = sampleLight(els.cameraVideo);
-      if (light) scene.setAmbientLight(light);
-    }, 1600);
-  } catch {
-    els.activity.textContent = 'カメラを使えませんでした。許可設定を確認してください。';
-    exitCameraMode();
-  }
-}
-
-function stopCamera() {
-  clearInterval(lightTimer);
-  clearInterval(autoScanTimer); autoScanTimer = null;
-  exitCameraMode();
-  if (xrSession) { xrSession.stop(); xrSession = null; }
-  if (scene.xrActive) scene.detachFromXR();
-  xrPlaced = false;
-  els.xrCanvas.hidden = true;
-  els.sceneMount.hidden = false;
-  els.placementOverlay.hidden = true;
-  els.realignButton.hidden = true;
-  els.scanGuide.hidden = true;
-  scene.setSpatialMode(false);
-  els.scanOverlay.hidden = true;
-  els.stage.classList.remove('scanning');
-  draftRoomMap = null;
-  cameraStream?.getTracks().forEach((track) => track.stop());
-  cameraStream = null;
-  els.cameraVideo.srcObject = null;
-  els.cameraVideo.hidden = true;
-  els.stopCamera.hidden = true;
-  renderRoom();
-}
-
-
 // --- Room scanning ---------------------------------------------------------
 function renderScanOverlay() {
   if (!draftRoomMap) return;
@@ -342,231 +232,9 @@ function confirmScan() {
   els.stage.classList.remove('scanning');
   scene.setRoomMap(state.roomMap);
   scene.setZones(state.zones);
-  if (cameraStream) {
-    transitionToXR();
-  } else {
-    els.activity.textContent = '認識した部屋で暮らし始めました';
-  }
+  els.activity.textContent = '認識した部屋で暮らし始めました';
   addDiary(state, '部屋を認識しました。');
   persist(); renderRoom(); renderDiary();
-}
-
-// --- 8th Wall 6DoF AR ------------------------------------------------------
-// After the room scan, hand the camera to the SLAM engine so the animal is
-// anchored to the real floor: walking closer or around it changes the view
-// correctly. Any failure falls back to the DeviceOrientation 3DoF camera.
-async function transitionToXR({ auto = true } = {}) {
-  els.loading.hidden = false;
-  els.loading.textContent = '空間認識を準備しています…';
-  clearInterval(lightTimer);
-  cameraStream?.getTracks().forEach((track) => track.stop());
-  cameraStream = null;
-  els.cameraVideo.srcObject = null;
-  try {
-    xrSession = await startXRSession(els.xrCanvas, {
-      onStart: (ctx) => {
-        scene.attachToXR(ctx);
-        els.xrCanvas.hidden = false;
-        els.sceneMount.hidden = true;
-        els.cameraVideo.hidden = true;
-        els.roomPhoto.hidden = true;
-        els.stopCamera.hidden = false;
-        xrPlaced = false;
-        trackingNormal = false;
-        if (auto) {
-          els.placementOverlay.hidden = true;
-          beginAutoScan();
-        } else {
-          els.placementOverlay.hidden = false;
-        }
-        els.realignButton.hidden = true;
-        els.activity.textContent = '床を探しています';
-      },
-      onTracking: (status) => {
-        const normal = !status || status === 'NORMAL';
-        if (normal === trackingNormal) return;
-        trackingNormal = normal;
-        if (!xrPlaced) return;
-        // The "recognising" message appears only while tracking is lost
-        // and disappears as soon as it recovers.
-        els.activity.textContent = normal
-          ? '部屋の床に固定されています。歩いて近づけます'
-          : '空間を認識中です。スマホをゆっくり動かしてください';
-      },
-    });
-  } catch (error) {
-    console.warn('8th Wall unavailable, falling back to 3DoF camera', error);
-    xrSession = null;
-    clearInterval(autoScanTimer); autoScanTimer = null;
-    els.scanGuide.hidden = true;
-    if (scene.xrActive) scene.detachFromXR();
-    els.xrCanvas.hidden = true;
-    els.sceneMount.hidden = false;
-    els.placementOverlay.hidden = true;
-    // Never a dead end: simple camera mode still shows the animal.
-    await startCamera({ skipScan: true });
-  } finally {
-    els.loading.hidden = true;
-  }
-}
-
-// --- Automatic floor scan --------------------------------------------------
-// The user just moves the phone slowly. We sample hit tests over the lower
-// half of the screen, keep the lowest consistent cluster (the floor, not a
-// wall or table), show progress and guidance, and place the animal
-// automatically once the floor estimate is stable. If that takes too long
-// we place on an assumed floor in front of the user (simple mode).
-function setScanGuide(title, text, arrow, percent) {
-  els.scanGuideTitle.textContent = title;
-  els.scanGuideText.textContent = text;
-  els.scanGuideArrow.textContent = arrow;
-  els.scanProgressFill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
-  els.scanProgress.setAttribute('aria-valuenow', String(Math.round(percent)));
-}
-
-function floorCandidates() {
-  const points = [];
-  for (const x of [0.3, 0.5, 0.7]) {
-    for (const y of [0.55, 0.7, 0.85]) {
-      for (const hit of xrSession?.hitTestAll(x, y) || []) {
-        const p = hit.position;
-        const distance = hit.distance ?? Math.hypot(p.x, p.y - 1.35, p.z);
-        // Floor sits near y=0 in SLAM space; reject walls and tabletops.
-        if (p.y > -0.45 && p.y < 0.45 && distance > 0.5 && distance < 4.5) {
-          points.push(p);
-        }
-      }
-    }
-  }
-  if (points.length < 2) return null;
-  const minY = Math.min(...points.map((p) => p.y));
-  const floor = points.filter((p) => p.y < minY + 0.16);
-  if (floor.length < 2) return null;
-  const centroid = {
-    x: floor.reduce((a, p) => a + p.x, 0) / floor.length,
-    y: floor.reduce((a, p) => a + p.y, 0) / floor.length,
-    z: floor.reduce((a, p) => a + p.z, 0) / floor.length,
-  };
-  return { centroid, count: floor.length };
-}
-
-function beginAutoScan() {
-  clearInterval(autoScanTimer);
-  els.scanGuide.hidden = false;
-  const startedAt = Date.now();
-  let stable = 0;
-  let lastCentroid = null;
-  setScanGuide('床を探しています', 'スマホをゆっくり左右に動かしてください', '↔', 8);
-  autoScanTimer = setInterval(() => {
-    if (!xrSession || xrPlaced) { clearInterval(autoScanTimer); return; }
-    const elapsed = Date.now() - startedAt;
-    const found = floorCandidates();
-    if (found) {
-      const c = found.centroid;
-      const drift = lastCentroid
-        ? Math.hypot(c.x - lastCentroid.x, c.y - lastCentroid.y, c.z - lastCentroid.z)
-        : Infinity;
-      stable = drift < 0.22 ? stable + 1 : 0;
-      lastCentroid = c;
-      const percent = Math.min(96, 34 + stable * 20 + found.count * 2);
-      if (stable >= 3) {
-        clearInterval(autoScanTimer); autoScanTimer = null;
-        setScanGuide('床が見つかりました', '生き物が現れます', '✓', 100);
-        setTimeout(() => { els.scanGuide.hidden = true; placeAtHit({ position: c }); }, 450);
-        return;
-      }
-      setScanGuide('床が見えてきました', 'そのまま少しだけ動かしてください', '↔', percent);
-    } else {
-      stable = 0;
-      const percent = Math.min(30, 8 + elapsed / 600);
-      if (elapsed > 5000) {
-        setScanGuide('床を探しています', '少し下を向けて、床が映るようにしてください', '↓', percent);
-      } else {
-        setScanGuide('床を探しています', 'スマホをゆっくり左右に動かしてください', '↔', percent);
-      }
-    }
-    if (elapsed > 14000) {
-      // Simple mode: assume a floor in front of the user and start anyway.
-      clearInterval(autoScanTimer); autoScanTimer = null;
-      els.scanGuide.hidden = true;
-      placeSimple();
-    }
-  }, 300);
-}
-
-function placeSimple() {
-  const point = scene.pointInFront(1.7);
-  scene.placeWorldAnchor(point, scene.facingYaw());
-  xrPlaced = true;
-  els.placementOverlay.hidden = true;
-  els.realignButton.hidden = false;
-  els.activity.textContent = '簡易モードで始めました。ずれていたら「位置を直す」を押してください';
-  addDiary(state, 'ARで部屋に迎えました（簡易モード）。');
-  persist(); renderDiary();
-}
-
-function placeAtHit(hit) {
-  const yaw = scene.facingYaw();
-  if (hit?.position) {
-    scene.placeWorldAnchor(
-      { x: hit.position.x, y: Math.max(-0.12, Math.min(0.2, hit.position.y)), z: hit.position.z },
-      yaw,
-    );
-  } else {
-    // No surface estimate yet: keep the default anchor, just align facing.
-    const current = scene.world.position;
-    scene.placeWorldAnchor(
-      { x: current.x, y: 0, z: current.z - 0.85 },
-      yaw,
-    );
-  }
-  xrPlaced = true;
-  els.placementOverlay.hidden = true;
-  els.scanGuide.hidden = true;
-  els.realignButton.hidden = false;
-  els.activity.textContent = '部屋の床に固定されました。歩いて近づけます';
-  addDiary(state, 'ARで部屋の床に固定しました。');
-  persist(); renderDiary();
-}
-
-function bindPlacementEvents() {
-  $('#placeButton').addEventListener('click', () => {
-    placeAtHit(xrSession?.hitTest(0.5, 0.58));
-  });
-  $('#alignButton').addEventListener('click', () => {
-    const hit = xrSession?.hitTest(0.5, 0.58);
-    if (hit?.position) {
-      scene.placeWorldAnchor(
-        { x: hit.position.x, y: Math.max(-0.25, Math.min(0.45, hit.position.y)), z: hit.position.z },
-        scene.facingYaw(),
-      );
-    }
-    els.placementHint.textContent = '向きを合わせました。床に丸を合わせて「ここに置く」を押してください。';
-  });
-  els.placementOverlay.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.placement-actions')) return;
-    const rect = els.stage.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width;
-    const y = (event.clientY - rect.top) / rect.height;
-    const hit = xrSession?.hitTest(x, y);
-    if (hit?.position) placeAtHit(hit);
-    else els.placementHint.textContent = '床を認識できませんでした。スマホをゆっくり動かして、もう一度タップしてください。';
-  });
-  els.realignButton.addEventListener('click', () => {
-    xrPlaced = false;
-    els.placementOverlay.hidden = false;
-    els.realignButton.hidden = true;
-    els.placementHint.textContent = '床に丸を合わせて「ここに置く」を押してください。床をタップしても置けます。';
-  });
-}
-
-async function requestOrientationPermission() {
-  try {
-    if (typeof DeviceOrientationEvent !== 'undefined'
-      && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      await DeviceOrientationEvent.requestPermission();
-    }
-  } catch { /* orientation is an enhancement; the room still works */ }
 }
 
 function bindScanEvents() {
@@ -639,11 +307,7 @@ function bindScanEvents() {
 
   $('#confirmScanButton').addEventListener('click', confirmScan);
   $('#rescanButton').addEventListener('click', () => {
-    if (cameraStream && els.cameraVideo.videoWidth) {
-      beginScan(analyzeRoomImage(els.cameraVideo, els.cameraVideo.videoWidth, els.cameraVideo.videoHeight), '部屋');
-    } else if (state.roomPhoto) {
-      analyzePhoto();
-    }
+    if (state.roomPhoto) analyzePhoto();
   });
 }
 
@@ -709,21 +373,10 @@ function bindEvents() {
     state.roomPhoto = '';
     persist(); renderRoom();
   });
-  $('#cameraButton').addEventListener('click', startSimpleAR);
-  $('#arStartButton').addEventListener('click', startSimpleAR);
-  $('#detailCameraButton').addEventListener('click', () => startCamera());
-  els.exitCamera.addEventListener('click', stopCamera);
-  $('#simpleModeButton').addEventListener('click', () => {
-    clearInterval(autoScanTimer); autoScanTimer = null;
-    els.scanGuide.hidden = true;
-    if (xrSession && !xrPlaced) placeSimple();
-  });
-  els.stopCamera.addEventListener('click', stopCamera);
   els.sound.addEventListener('change', () => { state.sound = els.sound.checked; persist(); });
   els.volume.addEventListener('input', () => { state.volume = Number(els.volume.value); persist(); });
   $('#resetButton').addEventListener('click', async () => {
     if (!window.confirm('名前、日記、部屋写真を含む保存データを消して最初から始めますか？')) return;
-    stopCamera();
     state = resetState();
     renderAll();
     await switchSpecies(state.species);
@@ -744,7 +397,6 @@ function bindEvents() {
   window.addEventListener('pagehide', () => {
     currentPet(state).lastSeenAt = Date.now();
     persist();
-    stopCamera();
   });
 }
 
@@ -759,7 +411,6 @@ async function init() {
   persist();
   bindEvents();
   bindScanEvents();
-  bindPlacementEvents();
   if (state.roomMap) scene.setRoomMap(state.roomMap);
   renderAll();
   tickClock();

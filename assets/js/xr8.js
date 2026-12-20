@@ -1,13 +1,24 @@
 // 8th Wall Distributed Engine Binary (with SLAM) integration.
 //
-// The engine is lazy-loaded from jsDelivr only when the user starts the
-// camera, so photo mode and the initial page stay light. It provides true
-// 6DoF world tracking in iPhone Safari, where WebXR is unavailable.
+// This module is only used by ar.html, where the canvas fills the whole
+// viewport from the first paint (100dvw x 100dvh, never inside a card).
+//
+// Sizing rules that keep the camera feed full-bleed (the previous build
+// showed the feed as a small landscape strip on black):
+//   * Never call renderer.setSize() with CSS pixels and never override
+//     pixelRectWidth/Height in updateCameraProjectionMatrix. The engine
+//     owns the canvas backing store; a CSS-pixel override desyncs the
+//     GlTextureRenderer viewport from the drawing buffer.
+//   * Size the three.js renderer from the canvasWidth/canvasHeight the
+//     engine reports in onStart / onCanvasSizeChange (GL canvas pixels),
+//     with updateStyle=false so CSS stays 100dvw x 100dvh.
+//   * On rotation/resize, re-pin the canvas CSS size to the new viewport
+//     and let the engine fire onCanvasSizeChange to resync.
 //
 // License: binary-only license, free for commercial and noncommercial use
 // as one component of a broader experience. The published npm/jsDelivr
 // package already contains the copyright notice; we also surface it in
-// index.html, the credits section and CREDITS.md.
+// index.html, ar.html, the credits section and CREDITS.md.
 //   https://8thwall.org/docs/open-source/
 //   https://github.com/8thwall/engine/blob/main/LICENSE
 
@@ -37,20 +48,49 @@ export function loadEngine(timeoutMs = 30000) {
   return enginePromise;
 }
 
+/** Pin the canvas to the full viewport (CSS only; engine owns the buffer). */
+function pinCanvasToViewport(canvas) {
+  canvas.style.position = 'fixed';
+  canvas.style.inset = '0';
+  canvas.style.width = '100dvw';
+  canvas.style.height = '100dvh';
+  canvas.style.display = 'block';
+}
+
 /**
- * Start a SLAM session rendering into `canvas`.
+ * Start a SLAM session rendering into the fullscreen `canvas`.
  * Callbacks: onStart({scene, camera, renderer}), onTracking(status, reason),
- * onError(error). Resolves with a session handle {stop, hitTest, recenter}.
- * Rejects if the engine/camera is unavailable so callers can fall back.
+ * onError(error). Resolves with a session handle {stop, hitTest, hitTestAll,
+ * recenter}. Rejects if the engine/camera is unavailable so callers can
+ * fall back.
  */
 export async function startXRSession(canvas, { onStart, onTracking, onError } = {}) {
   const XR8 = await loadEngine();
   if (!XR8?.XrController || !XR8?.Threejs || !XR8?.GlTextureRenderer) {
     throw new Error('engine-api-missing');
   }
+  pinCanvasToViewport(canvas);
 
   let started = false;
   let stopped = false;
+  let xrRenderer = null;
+  let xrCamera = null;
+
+  const syncRenderer = (canvasWidth, canvasHeight) => {
+    if (!canvasWidth || !canvasHeight) return;
+    if (xrRenderer?.setSize) xrRenderer.setSize(canvasWidth, canvasHeight, false);
+    if (xrCamera) {
+      xrCamera.aspect = canvasWidth / canvasHeight;
+      xrCamera.updateProjectionMatrix?.();
+    }
+  };
+
+  const onViewportChange = () => {
+    // Rotation / browser-chrome show-hide: re-pin CSS to the new viewport.
+    // The engine observes the canvas and fires onCanvasSizeChange, which
+    // resyncs the renderer with the new backing-store size.
+    pinCanvasToViewport(canvas);
+  };
 
   const session = {
     hitTest(x, y) {
@@ -74,10 +114,8 @@ export async function startXRSession(canvas, { onStart, onTracking, onError } = 
     stop() {
       if (stopped) return;
       stopped = true;
-      if (session.syncSize) {
-        window.removeEventListener('resize', session.syncSize);
-        window.removeEventListener('orientationchange', session.syncSize);
-      }
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('orientationchange', onViewportChange);
       try { XR8.stop(); } catch { /* already stopped */ }
       try { XR8.clearCameraPipelineModules(); } catch { /* older builds */ }
     },
@@ -86,35 +124,22 @@ export async function startXRSession(canvas, { onStart, onTracking, onError } = 
 
   const initModule = () => ({
     name: 'heyaikimono-init',
-    onStart: () => {
+    onStart: ({ canvasWidth, canvasHeight }) => {
       started = true;
       const { scene, camera, renderer } = XR8.Threejs.xrScene();
-      // The canvas must exactly fill the viewport: the engine renders the
-      // camera feed into the canvas backing store, so any CSS/backing
-      // mismatch shows the feed small in a corner (the reported bug).
-      const syncSize = () => {
-        const rect = canvas.getBoundingClientRect();
-        const width = Math.max(1, Math.round(rect.width));
-        const height = Math.max(1, Math.round(rect.height));
-        XR8.XrController.updateCameraProjectionMatrix({
-          cam: {
-            pixelRectWidth: width,
-            pixelRectHeight: height,
-            nearClipPlane: 0.05,
-            farClipPlane: 60,
-          },
-          origin: { x: 0, y: 1.35, z: 0 },
-          facing: { w: 1, x: 0, y: 0, z: 0 },
-        });
-        if (renderer?.setSize) renderer.setSize(width, height, false);
-        if (camera) { camera.aspect = width / height; camera.updateProjectionMatrix?.(); }
-      };
-      syncSize();
-      requestAnimationFrame(syncSize);
-      session.syncSize = syncSize;
-      window.addEventListener('resize', syncSize);
-      window.addEventListener('orientationchange', syncSize);
+      xrRenderer = renderer;
+      xrCamera = camera;
+      syncRenderer(canvasWidth, canvasHeight);
+      // Origin/facing only: no pixelRect override (see header comment).
+      // Camera starts at standing eye height; the floor is y=0.
+      XR8.XrController.updateCameraProjectionMatrix({
+        origin: { x: 0, y: 1.35, z: 0 },
+        facing: { w: 1, x: 0, y: 0, z: 0 },
+      });
       onStart?.({ scene, camera, renderer });
+    },
+    onCanvasSizeChange: ({ canvasWidth, canvasHeight }) => {
+      syncRenderer(canvasWidth, canvasHeight);
     },
     onUpdate: ({ processCpuResult }) => {
       const reality = processCpuResult?.reality;
@@ -123,9 +148,7 @@ export async function startXRSession(canvas, { onStart, onTracking, onError } = 
       }
     },
     onCameraStatusChange: ({ status }) => {
-      if (status === 'failed' || status === 'hasStream') {
-        if (status === 'failed' && !started) onError?.(new Error('camera-failed'));
-      }
+      if (status === 'failed' && !started) onError?.(new Error('camera-failed'));
     },
     onException: (error) => {
       if (!started) onError?.(error instanceof Error ? error : new Error(String(error)));
@@ -144,6 +167,9 @@ export async function startXRSession(canvas, { onStart, onTracking, onError } = 
     initModule(),
   ]);
 
+  window.addEventListener('resize', onViewportChange);
+  window.addEventListener('orientationchange', onViewportChange);
+
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       if (!started) reject(new Error('xr-start-timeout'));
@@ -157,7 +183,9 @@ export async function startXRSession(canvas, { onStart, onTracking, onError } = 
         canvas,
         cameraConfig: { direction: XR8.XrConfig.camera().BACK },
         allowedDevices: XR8.XrConfig.device().MOBILE_AND_HEADSETS,
-        glContextConfig: { antialias: true, alpha: true },
+        // Opaque canvas: the camera feed is the background, never black
+        // letterbox bars from a transparent clear.
+        glContextConfig: { antialias: true, alpha: false },
       });
     } catch (error) {
       clearTimeout(timer);

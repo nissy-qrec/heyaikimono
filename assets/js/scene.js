@@ -85,7 +85,7 @@ export class PetScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.92;
     if ('outputColorSpace' in this.renderer && THREE.SRGBColorSpace) {
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     }
@@ -102,14 +102,14 @@ export class PetScene {
     if (THREE.PMREMGenerator && THREE.RoomEnvironment) {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       this.scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
-      if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = 0.55;
+      if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = 0.32;
     }
     this.camera = new THREE.PerspectiveCamera(46, 0.8, 0.05, 40);
     this.camera.position.set(0, ROOM.cameraHeight, ROOM.cameraZ);
 
-    this.hemi = new THREE.HemisphereLight(0xfff4e0, 0x8a6f4d, 0.85);
+    this.hemi = new THREE.HemisphereLight(0xfff4e0, 0x8a6f4d, 0.55);
     this.world.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xfff1dd, 2.6);
+    this.sun = new THREE.DirectionalLight(0xfff1dd, 1.7);
     this.sun.position.set(2.6, 4.6, 2.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -122,10 +122,10 @@ export class PetScene {
     this.world.add(this.sun);
     this.sun.target.position.set(0, 0, -0.8);
     this.world.add(this.sun.target);
-    this.fill = new THREE.DirectionalLight(0xdcefff, 0.5);
+    this.fill = new THREE.DirectionalLight(0xdcefff, 0.32);
     this.fill.position.set(-3, 2.2, 3.4);
     this.world.add(this.fill);
-    this.rim = new THREE.DirectionalLight(0xffffff, 0.7);
+    this.rim = new THREE.DirectionalLight(0xffffff, 0.45);
     this.rim.position.set(-1.5, 3.2, -3.5);
     this.world.add(this.rim);
   }
@@ -135,7 +135,7 @@ export class PetScene {
     this.roomGroup = new THREE.Group();
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(ROOM.halfWidth * 2 + 1.5, ROOM.zNear - ROOM.zFar + 1.5),
-      new THREE.ShadowMaterial({ opacity: 0.3 })
+      new THREE.ShadowMaterial({ opacity: 0.42 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0.001, (ROOM.zNear + ROOM.zFar) / 2);
@@ -157,7 +157,7 @@ export class PetScene {
       new THREE.PlaneGeometry(0.95, 0.95),
       new THREE.MeshBasicMaterial({
         map: new THREE.CanvasTexture(shadowCanvas),
-        transparent: true, opacity: 0.5, depthWrite: false,
+        transparent: true, opacity: 0.62, depthWrite: false,
       })
     );
     this.contactShadow.rotation.x = -Math.PI / 2;
@@ -252,7 +252,7 @@ export class PetScene {
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.82 + (this.ambient.brightness ?? 0.72) * 0.5;
+      renderer.toneMappingExposure = 0.66 + (this.ambient.brightness ?? 0.72) * 0.3;
       if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
         renderer.outputColorSpace = THREE.SRGBColorSpace;
       }
@@ -260,7 +260,7 @@ export class PetScene {
         try {
           const pmrem = new THREE.PMREMGenerator(renderer);
           scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
-          if ('environmentIntensity' in scene) scene.environmentIntensity = 0.55;
+          if ('environmentIntensity' in scene) scene.environmentIntensity = 0.32;
         } catch { /* IBL is an enhancement; lights still carry the scene */ }
       }
     }
@@ -291,8 +291,35 @@ export class PetScene {
     this.world.position.set(point.x - centre.x, point.y, point.z - centre.z);
   }
 
+  /** Hide the whole room until the floor anchor is placed (AR scan). */
+  setWorldVisible(visible) {
+    this.world.visible = Boolean(visible);
+  }
+
+  /**
+   * Put the animal at the room centre, facing the viewer, at real size.
+   * Called right after the world anchor is placed ~2m ahead, so the first
+   * sight is a believable animal on the floor — never a giant rear view
+   * filling the screen.
+   */
+  resetPetHome() {
+    if (!this.current) return;
+    this.path = []; this.fly = null; this.pendingAction = null;
+    if (this.speciesId === 'budgie') {
+      const perch = this.zoneToRoom(this.zones?.perch, { x: 0.55, z: -0.85 });
+      this.current.position.set(perch.x, 0.8, -0.85);
+    } else {
+      this.current.position.set(-0.18, 0, -0.85);
+    }
+    // Head is +z in model space; the viewer stands at +z in room space.
+    this.current.rotation.set(0, 0.18, 0);
+    this.behavior = 'idle';
+    this.playAnimation('idle');
+    this.nextDecision = performance.now() + 2600;
+  }
+
   /** Floor point `distance` metres in front of the XR camera. */
-  pointInFront(distance = 1.7) {
+  pointInFront(distance = 2.0) {
     if (!this.xrCamera) return { x: 0, y: 0, z: -distance };
     const pos = new this.THREE.Vector3();
     const dir = new this.THREE.Vector3();
@@ -360,15 +387,15 @@ export class PetScene {
     const cool = new this.THREE.Color(0xdceaff);
     const tint = cool.clone().lerp(warm, warmth);
     this.hemi.color.copy(tint);
-    this.hemi.intensity = 0.35 + b * 0.85;
+    this.hemi.intensity = 0.22 + b * 0.5;
     this.sun.color.copy(tint);
-    this.sun.intensity = 0.7 + b * 2.5;
-    this.fill.intensity = 0.2 + b * 0.45;
-    this.rim.intensity = 0.25 + b * 0.6;
-    this.renderer.toneMappingExposure = 0.82 + b * 0.5;
-    if (this.xrRenderer) this.xrRenderer.toneMappingExposure = 0.82 + b * 0.5;
-    if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = 0.25 + b * 0.5;
-    this.floorShadow.material.opacity = 0.16 + b * 0.2;
+    this.sun.intensity = 0.5 + b * 1.55;
+    this.fill.intensity = 0.12 + b * 0.28;
+    this.rim.intensity = 0.16 + b * 0.36;
+    this.renderer.toneMappingExposure = 0.66 + b * 0.3;
+    if (this.xrRenderer) this.xrRenderer.toneMappingExposure = 0.66 + b * 0.3;
+    if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = 0.16 + b * 0.26;
+    this.floorShadow.material.opacity = 0.3 + b * 0.18;
   }
 
   resize() {
@@ -425,9 +452,9 @@ export class PetScene {
     }
     const start = speciesId === 'budgie'
       ? { ...this.zoneToRoom(this.zones?.perch, { x: 1.15, z: -0.5 }), y: 0.8 }
-      : { x: -0.38, y: 0, z: -0.55 };
+      : { x: -0.18, y: 0, z: -0.85 };
     model.position.set(start.x, start.y, start.z);
-    model.rotation.y = speciesId === 'budgie' ? -0.4 : 0.85;
+    model.rotation.y = speciesId === 'budgie' ? -0.25 : 0.3;
     this.playAnimation('idle');
     this.nextDecision = performance.now() + 1800;
     this.onActivity(`${config.label}が部屋の様子を見ています`);
@@ -479,11 +506,11 @@ export class PetScene {
       metalness: 0,
       // Sheen fakes the soft rim light of real fur/feathers; a whisper of
       // clearcoat gives the moist gloss of nose, eyes and beak.
-      sheen: isEye || isNoseBeak ? 0 : 1.0,
+      sheen: isEye || isNoseBeak ? 0 : 0.55,
       sheenRoughness: 0.42,
       sheenColor: new THREE.Color(config.sheenColor || 0xffe6c4),
-      envMapIntensity: isEye ? 1.4 : 0.72,
-      clearcoat: isEye ? 0.85 : 0.07,
+      envMapIntensity: isEye ? 1.1 : 0.42,
+      clearcoat: isEye ? 0.7 : 0.03,
       clearcoatRoughness: 0.28,
     });
     if (physical.normalScale) physical.normalScale.multiplyScalar(1.3);
@@ -810,7 +837,7 @@ export class PetScene {
       const base = this.speciesId === 'budgie' ? 0.5 : this.speciesId === 'cat' ? 0.85 : 1.05;
       const spread = base * (1 + Math.max(0, p.y) * 0.35);
       this.contactShadow.scale.set(spread, spread * 0.72, 1);
-      this.contactShadow.material.opacity = 0.52 * heightFactor;
+      this.contactShadow.material.opacity = 0.64 * heightFactor;
       const breathe = 1 + Math.sin(nowMs / 640) * 0.006;
       this.current.scale.y = breathe;
       this.applyBodyMotion(nowMs / 1000, dt);

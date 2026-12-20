@@ -44,6 +44,29 @@ export class PetScene {
     this.targetYaw = 0;
     this.targetPitch = -0.36;
     this.ambient = { brightness: 0.72, warmth: 0.5 };
+    // Procedural life: the realistic models are static single meshes, so
+    // legs / head / tail / chest are deformed in the vertex shader by
+    // body region (head is +z in all three models). Gait phase advances
+    // with actual travel distance so feet do not slide.
+    this.life = {
+      uTime: { value: 0 },
+      uGaitPhase: { value: 0 },
+      uGaitAmp: { value: 0 },
+      uHeadPitch: { value: 0 },
+      uHeadYaw: { value: 0 },
+      uTailAmp: { value: 0.4 },
+      uBreath: { value: 0 },
+      uFlap: { value: 0 },
+      uMin: { value: new this.THREE.Vector3(-0.5, -0.9, -0.95) },
+      uMax: { value: new this.THREE.Vector3(0.5, 0.9, 0.95) },
+      uTailHigh: { value: 1 },
+    };
+    this.gaitPhase = 0;
+    this.gaitAmp = 0;
+    this.headPitch = 0;
+    this.headYaw = 0;
+    this.headYawTarget = 0;
+    this.nextHeadTurn = 0;
     this.initRenderer();
     this.initRoom();
     this.resize();
@@ -268,6 +291,19 @@ export class PetScene {
     this.world.position.set(point.x - centre.x, point.y, point.z - centre.z);
   }
 
+  /** Floor point `distance` metres in front of the XR camera. */
+  pointInFront(distance = 1.7) {
+    if (!this.xrCamera) return { x: 0, y: 0, z: -distance };
+    const pos = new this.THREE.Vector3();
+    const dir = new this.THREE.Vector3();
+    this.xrCamera.getWorldPosition(pos);
+    this.xrCamera.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 0.001) dir.set(0, 0, -1);
+    dir.normalize();
+    return { x: pos.x + dir.x * distance, y: 0, z: pos.z + dir.z * distance };
+  }
+
   /** Yaw that makes the room extend along the camera's facing direction. */
   facingYaw() {
     if (!this.xrCamera) return this.world.rotation.y;
@@ -412,6 +448,9 @@ export class PetScene {
       }
     });
     const box = new THREE.Box3().setFromObject(model);
+    this.life.uMin.value.copy(box.min);
+    this.life.uMax.value.copy(box.max);
+    this.life.uTailHigh.value = config.id === 'budgie' ? 0 : 1;
     const size = new THREE.Vector3(); box.getSize(size);
     const center = new THREE.Vector3(); box.getCenter(center);
     const scale = config.targetHeight / Math.max(size.y, 0.001);
@@ -436,22 +475,68 @@ export class PetScene {
       roughnessMap: material.roughnessMap || null,
       aoMap: material.aoMap || null,
       color: material.color ? material.color.clone() : new THREE.Color(0xffffff),
-      roughness: isEye ? 0.08 : isNoseBeak ? 0.38 : material.roughnessMap ? 1.0 : 0.92,
+      roughness: isEye ? 0.08 : isNoseBeak ? 0.38 : material.roughnessMap ? 0.94 : 0.88,
       metalness: 0,
-      // Sheen fakes the soft rim light of real fur/feathers.
-      sheen: isEye || isNoseBeak ? 0 : 0.65,
-      sheenRoughness: 0.55,
+      // Sheen fakes the soft rim light of real fur/feathers; a whisper of
+      // clearcoat gives the moist gloss of nose, eyes and beak.
+      sheen: isEye || isNoseBeak ? 0 : 1.0,
+      sheenRoughness: 0.42,
       sheenColor: new THREE.Color(config.sheenColor || 0xffe6c4),
-      envMapIntensity: isEye ? 1.4 : 0.55,
-      clearcoat: isEye ? 0.85 : 0,
-      clearcoatRoughness: 0.12,
+      envMapIntensity: isEye ? 1.4 : 0.72,
+      clearcoat: isEye ? 0.85 : 0.07,
+      clearcoatRoughness: 0.28,
     });
+    if (physical.normalScale) physical.normalScale.multiplyScalar(1.3);
+    this.attachLifeShader(physical);
     if (physical.map) {
       physical.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
       if (THREE.SRGBColorSpace) physical.map.colorSpace = THREE.SRGBColorSpace;
     }
     physical.userData.enhanced = true;
     return physical;
+  }
+
+  attachLifeShader(material) {
+    const life = this.life;
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, life);
+      shader.vertexShader = `
+        uniform float uTime; uniform float uGaitPhase; uniform float uGaitAmp;
+        uniform float uHeadPitch; uniform float uHeadYaw; uniform float uTailAmp;
+        uniform float uBreath; uniform float uFlap; uniform float uTailHigh;
+        uniform vec3 uMin; uniform vec3 uMax;
+      ` + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        {
+          vec3 span = max(uMax - uMin, vec3(0.001));
+          vec3 n = (position - uMin) / span; // 0..1 in model space, head +z
+          float legMask = smoothstep(0.46, 0.16, n.y);
+          float diag = sign(position.x) * sign(n.z - 0.5);
+          float swing = sin(uGaitPhase + diag * 3.14159);
+          transformed.z += swing * legMask * uGaitAmp * span.z * 0.085;
+          transformed.y += max(0.0, cos(uGaitPhase + diag * 3.14159)) * legMask * uGaitAmp * span.y * 0.045;
+          float headMask = smoothstep(0.66, 0.9, n.z) * smoothstep(0.4, 0.68, n.y);
+          vec3 neck = vec3(0.0, uMin.y + span.y * 0.62, uMin.z + span.z * 0.7);
+          vec3 hp = transformed - neck;
+          float cp = cos(uHeadPitch * headMask); float sp = sin(uHeadPitch * headMask);
+          hp = vec3(hp.x, hp.y * cp - hp.z * sp, hp.y * sp + hp.z * cp);
+          float cy = cos(uHeadYaw * headMask); float sy = sin(uHeadYaw * headMask);
+          hp = vec3(hp.x * cy + hp.z * sy, hp.y, -hp.x * sy + hp.z * cy);
+          transformed = neck + hp;
+          float tailBand = mix(smoothstep(0.55, 0.25, n.y), smoothstep(0.32, 0.58, n.y), uTailHigh);
+          float tailMask = smoothstep(0.72, 0.96, 1.0 - n.z) * tailBand;
+          transformed.x += sin(uTime * 3.1) * tailMask * uTailAmp * span.x * 0.16;
+          transformed.y += sin(uTime * 3.1 + 1.2) * tailMask * uTailAmp * span.y * 0.03;
+          float chestMask = smoothstep(0.45, 0.68, n.z) * smoothstep(0.92, 0.72, n.z)
+            * smoothstep(0.3, 0.55, n.y) * smoothstep(0.85, 0.62, n.y);
+          transformed.x *= 1.0 + uBreath * chestMask * 0.035;
+          float wingMask = smoothstep(0.55, 0.95, abs(n.x - 0.5) * 2.0)
+            * smoothstep(0.25, 0.5, n.y) * smoothstep(0.9, 0.65, n.y);
+          transformed.y += abs(position.x) * uFlap * wingMask * 0.9;
+        }
+      `);
+    };
+    material.customProgramCacheKey = () => 'heyaikimono-life';
   }
 
   playAnimation(kind, { loop = true, fade = 0.3 } = {}) {
@@ -707,7 +792,15 @@ export class PetScene {
     const dt = Math.min((nowMs - this.lastFrameAt) / 1000, 0.05);
     this.lastFrameAt = nowMs;
     if (this.mixer) this.mixer.update(dt);
+    const before = this.current ? this.current.position.clone() : null;
     this.updateMovement(dt);
+    if (before && this.current) {
+      const travelled = Math.hypot(
+        this.current.position.x - before.x, this.current.position.z - before.z);
+      // One gait cycle per stride length: feet plant instead of sliding.
+      const stride = this.speciesId === 'cat' ? 0.34 : this.speciesId === 'budgie' ? 0.12 : 0.42;
+      this.gaitPhase += (travelled / stride) * Math.PI * 2;
+    }
     if (this.xrActive) this.updateViewerRoom();
     else this.updateView(dt);
     if (this.current) {
@@ -743,12 +836,12 @@ export class PetScene {
     } else if (moving) {
       const freq = this.speciesId === 'cat' ? 9.5 : 11;
       const phase = t * freq;
-      y = Math.abs(Math.sin(phase)) * (this.speciesId === 'cat' ? 0.018 : 0.028);
+      y = Math.abs(Math.sin(phase)) * (this.speciesId === 'cat' ? 0.008 : 0.012);
       pitch = Math.sin(phase * 2) * 0.035;
       roll = Math.sin(phase) * 0.045;
       squash = 1 + Math.sin(phase * 2) * 0.012;
     } else if (this.behavior === 'eat') {
-      pitch = 0.34 + Math.sin(t * 5.2) * 0.09;
+      pitch = 0.1 + Math.sin(t * 5.2) * 0.03;
       y = -0.012 + Math.abs(Math.sin(t * 5.2)) * 0.008;
     } else if (this.behavior === 'sleep' || this.behavior === 'rest') {
       squash = 0.9 + Math.sin(t * 1.6) * 0.012;
@@ -770,6 +863,34 @@ export class PetScene {
     this.body.rotation.x += (pitch - this.body.rotation.x) * k;
     this.body.rotation.z += (roll - this.body.rotation.z) * k;
     this.body.scale.y = this.bodyBaseScale * squash;
+
+    // Drive the vertex-shader life: legs, head, tail, chest, wings.
+    const life = this.life;
+    life.uTime.value = t;
+    const gaitTarget = moving ? 1 : 0;
+    this.gaitAmp += (gaitTarget - this.gaitAmp) * Math.min(1, dt * 6);
+    life.uGaitAmp.value = this.gaitAmp;
+    life.uGaitPhase.value = this.gaitPhase;
+    const sleeping = this.behavior === 'sleep' || this.behavior === 'rest';
+    life.uBreath.value = Math.sin(t * (sleeping ? 1.5 : 2.4)) * (sleeping ? 1 : 0.7);
+    life.uTailAmp.value = this.behavior === 'pet' ? 1
+      : this.behavior === 'eat' ? 0.55 : sleeping ? 0.08 : moving ? 0.35 : 0.45;
+    life.uFlap.value = flying ? Math.sin(t * 15) * 0.85 : 0;
+    // Head: down to eat, up to look at the viewer, wandering gaze at idle.
+    let headPitchTarget = 0;
+    if (this.behavior === 'eat') headPitchTarget = 0.85 + Math.sin(t * 5.2) * 0.14;
+    else if (sleeping) headPitchTarget = 0.38;
+    else if (this.behavior === 'pet') headPitchTarget = -0.18;
+    else if (moving) headPitchTarget = 0.12;
+    this.headPitch += (headPitchTarget - this.headPitch) * Math.min(1, dt * 5);
+    life.uHeadPitch.value = this.headPitch;
+    if (!moving && !flying && performance.now() > this.nextHeadTurn) {
+      this.nextHeadTurn = performance.now() + 1800 + Math.random() * 3200;
+      this.headYawTarget = (Math.random() - 0.5) * 0.85;
+    }
+    if (moving || flying) this.headYawTarget = 0;
+    this.headYaw += (this.headYawTarget - this.headYaw) * Math.min(1, dt * 3.2);
+    life.uHeadYaw.value = this.headYaw;
   }
 
   maybeDecide(pet) {

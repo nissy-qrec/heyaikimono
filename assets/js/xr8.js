@@ -54,12 +54,19 @@ export async function startXRSession(canvas, { onStart, onTracking, onError } = 
 
   const session = {
     hitTest(x, y) {
-      try {
-        const results = XR8.XrController.hitTest(x, y, ['FEATURE_POINT']) || [];
-        return results.find((r) => r?.position) || null;
-      } catch {
-        return null;
+      return this.hitTestAll(x, y)[0] || null;
+    },
+    hitTestAll(x, y) {
+      // Prefer estimated surfaces (floor-like planes); fall back to raw
+      // feature points. Results carry {position, distance, type}.
+      for (const types of [['ESTIMATED_SURFACE'], ['FEATURE_POINT']]) {
+        try {
+          const results = (XR8.XrController.hitTest(x, y, types) || [])
+            .filter((r) => r?.position && Number.isFinite(r.position.y));
+          if (results.length) return results;
+        } catch { /* try the next type */ }
       }
+      return [];
     },
     recenter() {
       try { XR8.XrController.recenter(); } catch { /* tracking restarts anyway */ }
@@ -67,6 +74,10 @@ export async function startXRSession(canvas, { onStart, onTracking, onError } = 
     stop() {
       if (stopped) return;
       stopped = true;
+      if (session.syncSize) {
+        window.removeEventListener('resize', session.syncSize);
+        window.removeEventListener('orientationchange', session.syncSize);
+      }
       try { XR8.stop(); } catch { /* already stopped */ }
       try { XR8.clearCameraPipelineModules(); } catch { /* older builds */ }
     },
@@ -78,17 +89,31 @@ export async function startXRSession(canvas, { onStart, onTracking, onError } = 
     onStart: () => {
       started = true;
       const { scene, camera, renderer } = XR8.Threejs.xrScene();
-      const rect = canvas.getBoundingClientRect();
-      XR8.XrController.updateCameraProjectionMatrix({
-        cam: {
-          pixelRectWidth: Math.max(1, Math.round(rect.width)),
-          pixelRectHeight: Math.max(1, Math.round(rect.height)),
-          nearClipPlane: 0.05,
-          farClipPlane: 60,
-        },
-        origin: { x: 0, y: 1.35, z: 0 },
-        facing: { w: 1, x: 0, y: 0, z: 0 },
-      });
+      // The canvas must exactly fill the viewport: the engine renders the
+      // camera feed into the canvas backing store, so any CSS/backing
+      // mismatch shows the feed small in a corner (the reported bug).
+      const syncSize = () => {
+        const rect = canvas.getBoundingClientRect();
+        const width = Math.max(1, Math.round(rect.width));
+        const height = Math.max(1, Math.round(rect.height));
+        XR8.XrController.updateCameraProjectionMatrix({
+          cam: {
+            pixelRectWidth: width,
+            pixelRectHeight: height,
+            nearClipPlane: 0.05,
+            farClipPlane: 60,
+          },
+          origin: { x: 0, y: 1.35, z: 0 },
+          facing: { w: 1, x: 0, y: 0, z: 0 },
+        });
+        if (renderer?.setSize) renderer.setSize(width, height, false);
+        if (camera) { camera.aspect = width / height; camera.updateProjectionMatrix?.(); }
+      };
+      syncSize();
+      requestAnimationFrame(syncSize);
+      session.syncSize = syncSize;
+      window.addEventListener('resize', syncSize);
+      window.addEventListener('orientationchange', syncSize);
       onStart?.({ scene, camera, renderer });
     },
     onUpdate: ({ processCpuResult }) => {

@@ -30,7 +30,7 @@ License: https://github.com/8thwall/engine/blob/main/LICENSE
         <a class="button primary" href="ar.html">ARで会う</a>
         <button class="button ghost" id="installButton" type="button">ホーム画面に追加</button>
       </div>
-      <p class="hero-note">ボタンを押すと全画面ARになります。スマホをゆっくり動かすだけで床を見つけて、生き物が現れます。</p>
+      <p class="hero-note">ボタンを押すと全画面ARになります。カメラ映像の上に、生き物がすぐ実寸で現れます。</p>
     </header>
 
     <main id="app" class="app" aria-label="部屋に住む生き物 アプリ">
@@ -82,7 +82,7 @@ License: https://github.com/8thwall/engine/blob/main/LICENSE
       </section>
 
       <section class="panel" aria-labelledby="roomTitle">
-        <div class="panel-heading"><h2 id="roomTitle">部屋で会う</h2><p>ボタン1つで全画面ARになります。スマホをゆっくり動かすだけで床を自動で見つけて、生き物が現れます。映像はこの端末内だけで処理されます。</p></div>
+        <div class="panel-heading"><h2 id="roomTitle">部屋で会う</h2><p>ボタン1つで全画面ARになります。カメラ映像の上に生き物がすぐ現れ、スマホを動かすと見え方が変わります。歩いた距離までは測れません。映像はこの端末内だけで処理されます。</p></div>
         <p class="note" id="scanStatus">まだ部屋を認識していません。</p>
         <div class="button-row">
           <a class="button primary" href="ar.html">ARで会う</a>
@@ -92,7 +92,7 @@ License: https://github.com/8thwall/engine/blob/main/LICENSE
           <p class="note">床・天井・家具を手で直したいときだけ使ってください。ふだんは不要です。</p>
           <div class="button-row">
             <label class="button secondary file-button">部屋の写真を選ぶ<input id="roomPhotoInput" type="file" accept="image/*" capture="environment"></label>
-            <a class="button secondary" href="ar.html">ARページで床を認識</a>
+            <a class="button secondary" href="ar.html">ARページを開く</a>
           </div>
         </details>
         <div class="room-editor" id="roomEditor" hidden>
@@ -122,7 +122,7 @@ License: https://github.com/8thwall/engine/blob/main/LICENSE
       <section class="panel prose" aria-labelledby="aboutTitle">
         <h2 id="aboutTitle">このアプリについて</h2>
         <p>生き物は部屋をタップして動かすものではありません。歩く、止まる、見回す、眠る、寄ってくる。自分の意思で暮らす姿を見守り、餌・呼ぶ・遊ぶ・なでるで関わります。</p>
-        <p>カメラ映像は端末内で処理するだけで、送信しません。床・天井・障害物の認識は映像解析とあなたの補正によるもので、常時監視は行いません。カメラモードでは8th Wallの空間認識（SLAM）で生き物が部屋の床に固定され、歩いて近づいたり回り込んだりすると見え方が変わります。使えない環境では、スマホの向きに合わせる表示や写真モードへ自動で切り替わります。</p>
+        <p>カメラ映像は端末内で処理するだけで、送信しません。床・天井・障害物の認識は映像解析とあなたの補正によるもので、常時監視は行いません。ARモードでは全画面のカメラ映像の上に生き物が実寸で現れ、スマホの向きに合わせて見え方が変わります。歩いた距離までは測れないため、立ち位置を決めて見回す使い方が合います。</p>
         <h3>ホーム画面に追加</h3>
         <p>iPhoneではSafariでこのページを開き、共有ボタンから「ホーム画面に追加」を選んでください。追加後はアプリのように全画面で開きます。</p>
         <h3>クレジット</h3>
@@ -131,7 +131,6 @@ License: https://github.com/8thwall/engine/blob/main/LICENSE
           <li>三毛猫：「Calico Cat」by <a href="https://mint.gg/free-3d-models/calico-cat" target="_blank" rel="noopener">Mint</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>）</li>
           <li>セキセイインコ：「Budgie Parakeet」by <a href="https://mint.gg/free-3d-models/budgie-parakeet" target="_blank" rel="noopener">Mint</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>）</li>
           <li>3D表示：Three.js（MIT License）</li>
-          <li>空間認識：8th Wall XR Engine（Distributed Engine Binary）。This product includes the XR Engine software developed by Niantic Spatial, Inc. Copyright © 2026 Niantic Spatial, Inc. All rights reserved. <a href="https://github.com/8thwall/engine/blob/main/LICENSE" target="_blank" rel="noopener">License</a></li>
         </ul>
       </section>
     </main>
